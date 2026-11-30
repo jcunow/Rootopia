@@ -72,7 +72,6 @@ Processing steps:
 
 ``` r
 library(terra)
-#> terra 1.9.50
 
 # Load example binary segmentation
 data(seg_Oulanka2023_Session01_T067)
