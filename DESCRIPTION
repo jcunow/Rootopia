@@ -47,6 +47,7 @@ Imports:
     tidyr,
     utils
 Suggests:
+    bookdown,
     ggplot2,
     knitr,
     landscapemetrics,
