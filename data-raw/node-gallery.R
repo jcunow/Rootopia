@@ -348,7 +348,19 @@ segment_colors <- function(et, grp) {
     roots[k]
   }, numeric(1))
 
-  fam  <- unique(anc)
+  # Hues follow the orientation of each family's main root, flattest first,
+  # so a horizontal root gets the same hue in every panel whatever id the
+  # tracer happened to give it.
+  fam <- unique(anc)
+  sg  <- attr(et, "segments")
+  tilt <- vapply(fam, function(a) {
+    cc <- do.call(rbind, lapply(sg[rid == a], `[[`, "coords"))
+    x  <- cc[, 2]; y <- -cc[, 1]
+    th <- 0.5 * atan2(2 * stats::cov(x, y), stats::var(x) - stats::var(y))
+    th <- abs(th * 180 / pi) %% 180
+    min(th, 180 - th)                   # 0 horizontal, 90 vertical
+  }, numeric(1))
+  fam  <- fam[order(tilt)]
   base <- root_hues[(seq_along(fam) - 1L) %% length(root_hues) + 1L]
   cols <- vapply(seq_along(roots), function(k)
     shade(base[match(anc[k], fam)], r_ord[k] - 1), character(1))

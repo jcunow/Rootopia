@@ -9,8 +9,9 @@
 #
 # The panel figure at the end of Part I comes from overview_figure.R, not here.
 
-seg_path <- ""   # the segmentation, e.g. ..._T067.png.segmentation.png
-skl_path <- ""   # the segmenter's own skeleton. Left empty, the script looks
+seg_path <- "C:/Users/jocu0013/Desktop/Oulanka/Scans_Blended_Segmented/Oulanka2023_03/Split_top_Oulanka2023_Session03_T067.tiff/Split_top_Oulanka2023_Session03_T067.tiff.segmentation.png"
+skl_path <- "C:/Users/jocu0013/Desktop/Oulanka/Scans_Blended_Segmented/Oulanka2023_03/Split_top_Oulanka2023_Session03_T067.tiff/Split_top_Oulanka2023_Session03_T067.tiff.skeleton.png"
+                 # the segmenter's own skeleton. Left empty, the script looks
                  # for one beside the segmentation, which is where RootDetector
                  # puts it.
 dpi      <- 300  # the resolution these scans were taken at
@@ -55,34 +56,39 @@ if (have_scans)
     if (!file.exists(f)) stop("Not found: ", f, call. = FALSE)
 
 if (have_scans) {
-  mask     <- load_flexible_image(seg_path, output_format = "spatrast",
+  seg      <- load_flexible_image(seg_path, output_format = "spatrast",
                                   scale = "binary", select_layer = 2)
   supplied <- load_flexible_image(skl_path, output_format = "spatrast",
                                   scale = "binary", select_layer = 2)
-  thinned  <- skeletonize_image(mask, verbose = FALSE)
+  thinned  <- skeletonize_image(seg, verbose = FALSE)
+  ext(supplied) <- ext(seg)
+  ext(thinned)  <- ext(seg)
 
-  ext(supplied) <- ext(mask)
-  ext(thinned)  <- ext(mask)
+  # The segmented root image as a faint background, the two skeletons over it.
+  cmp <- ifel(seg == 1, 1, 0)
+  cmp <- ifel(supplied == 1 & thinned == 1, 4,
+         ifel(thinned == 1, 3,
+         ifel(supplied == 1, 2, cmp)))
 
-  # 0 background, 1 both, 2 supplied only, 3 thinned only
-  cmp <- mask * 0
-  cmp[supplied == 1] <- 2
-  cmp[thinned  == 1] <- 3
-  cmp[(supplied == 1) & (thinned == 1)] <- 1
+  # Category and color tables travel with the raster, so the legend names each
+  # class and the colors survive the crop to the magnified window.
+  levels(cmp) <- data.frame(id = 0:4,
+                            class = c("background", "segmented root",
+                                      "RootDetector skeleton only",
+                                      "Rootopia skeleton only",
+                                      "both skeletons"))
+  coltab(cmp) <- data.frame(value = 0:4,
+                            col = c("white", "grey85", "#E69F00",
+                                    "#0072B2", "black"))
 
   to_png(file.path(out, "skeleton_compare.png"), 2400, 1500, {
-  zoom_plot(cmp, frac = 0.08, center = c(0.8, 0.35), maxcell = Inf,
-            overview = FALSE,
-            breaks = c(-0.5, 0.5, 1.5, 2.5, 3.5),
-            col = c("white", "grey30", "#2455A4", "#E0218A"),
-            main = "")
-  legend("bottomleft", bty = "n", border = NA,
-         fill = c("grey30", "#2455A4", "#E0218A"),
-         legend = c("both skeletons", "only the supplied one",
-                    "only the thinned one"))
+    zoom_plot(cmp, frac = 0.1, center = c(0.35, 0.5), maxcell = Inf,
+              overview = FALSE, main = "",
+              plg = list(x = "bottomright", cex = 0.9, bty = "o",
+                         bg = "white"))
   })
 
-  cat(sprintf("length (cm)  supplied %.1f  thinned %.1f\n",
+  cat(sprintf("length (cm)  RootDetector %.1f  Rootopia %.1f\n",
               root_length(supplied, unit = "cm", dpi = dpi, show_messages = FALSE),
               root_length(thinned,  unit = "cm", dpi = dpi, show_messages = FALSE)))
   message("wrote ", file.path(out, "skeleton_compare.png"))
