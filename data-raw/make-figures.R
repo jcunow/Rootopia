@@ -74,16 +74,16 @@ if (have_scans) {
   # class and the colors survive the crop to the magnified window.
   levels(cmp) <- data.frame(id = 0:4,
                             class = c("background", "segmented root",
-                                      "RootDetector skeleton only",
-                                      "Rootopia skeleton only",
-                                      "both skeletons"))
+                                      "only in RootDetector's skeleton",
+                                      "only in Rootopia's skeleton",
+                                      "in both skeletons"))
   coltab(cmp) <- data.frame(value = 0:4,
                             col = c("white", "grey85", "#E69F00",
                                     "#0072B2", "black"))
 
   to_png(file.path(out, "skeleton_compare.png"), 2400, 1500, {
     zoom_plot(cmp, frac = 0.1, center = c(0.35, 0.5), maxcell = Inf,
-              overview = FALSE, main = "",
+              overview = FALSE, main = "Skeleton comparison",
               plg = list(x = "bottomright", cex = 0.9, bty = "o",
                          bg = "white"))
   })
