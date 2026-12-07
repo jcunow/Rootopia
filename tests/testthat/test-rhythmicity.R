@@ -34,8 +34,8 @@ test_that("rhythmicity recovers the parameters of a known sine", {
   expect_equal(unname(r$period),    s$period)
 
   # amp * sin(2*pi/P * (x + phase)) peaks where the argument is pi/2, i.e. at
-  # x = P/4 - phase, so peakTime is fixed by the fitted parameters.
-  expect_equal(unname(r$peakTime), (s$period / 4 - s$phase) %% s$period,
+  # x = P/4 - phase, so peak_position is fixed by the fitted parameters.
+  expect_equal(unname(r$peak_position), (s$period / 4 - s$phase) %% s$period,
                tolerance = 0.05)
   expect_gt(r$R2, 0.98)
 })

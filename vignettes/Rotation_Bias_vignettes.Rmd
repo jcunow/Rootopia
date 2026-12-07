@@ -257,7 +257,7 @@ cat(sprintf("Peak-to-trough spread is %.2f x the mean root length density\n",
 A significant, non-trivial amplitude indicates that root abundance varies
 systematically with circumferential position — i.e. there is more root
 material on one side of the tube than the other. `res$phase` (and
-`res$peakTime`) identify *which* slice the pattern peaks at.
+`res$peak_position`) identify *which* slice the pattern peaks at.
 
 ### Visualize the fit
 
@@ -274,11 +274,11 @@ ggplot(slice_traits, aes(slice, rld)) +
   geom_point(color = "gray50") +
   geom_line(data = fit_df, color = "coral", linewidth = 1) +
   geom_hline(yintercept = res$offset, color = "gray40", linetype = 3) +
-  annotate("segment", x = res$peakTime, xend = res$peakTime,
+  annotate("segment", x = res$peak_position, xend = res$peak_position,
            y = res$offset, yend = res$offset + res$amplitude,
            linetype = 2, color = "gray40") +
   annotate("segment",
-           x = res$peakTime + res$period / 2, xend = res$peakTime + res$period / 2,
+           x = res$peak_position + res$period / 2, xend = res$peak_position + res$period / 2,
            y = res$offset, yend = res$offset - res$amplitude,
            linetype = 2, color = "gray40") +
   annotate("text", x = Inf, y = Inf, hjust = 1.05, vjust = 1.5,
@@ -325,7 +325,7 @@ Two extensions are planned and not yet implemented:
    single call.
 2. **Estimating the rotation center from the amplitude peak**: if the
    circumferential analysis above reveals a strong, consistent sinusoidal
-   pattern, the fitted phase (`res$phase` / `res$peakTime`) marks the
+   pattern, the fitted phase (`res$phase` / `res$peak_position`) marks the
    circumferential position of peak root density. This could be used as a
    data-driven alternative or complement to `estimate_rotation_center()`,
    which currently relies only on tape coverage. Though, field calibrations are absolutely the preferred option.

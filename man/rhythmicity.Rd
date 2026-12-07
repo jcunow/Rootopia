@@ -33,10 +33,9 @@ A named list with the following elements:
 \item \code{phase}: Fitted phase
 \item \code{offset}: Fitted offset
 \item \code{period}: Fitted or fixed period
-\item \code{peakTime}: Position of the first peak, in the units of
-\code{x}: \code{(period/4 - phase) mod period}. Named for the
-time-series literature the test comes from; on a tube it is a
-circumferential position, not a time
+\item \code{peak_position}: Position of the first peak, in the units of
+\code{x}, computed as \code{(period/4 - phase) mod period}. For slice
+indices it is the slice at which the fitted curve peaks
 \item \code{R2}: Coefficient of determination
 \item \code{residual_se}: Residual standard error (F-test only)
 \item \code{df_residual}: Residual degrees of freedom (F-test only)
