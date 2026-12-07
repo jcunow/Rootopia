@@ -56,10 +56,9 @@ A named list with the following elements:
 
 - `period`: Fitted or fixed period
 
-- `peakTime`: Position of the first peak, in the units of `x`:
-  `(period/4 - phase) mod period`. Named for the time-series literature
-  the test comes from; on a tube it is a circumferential position, not a
-  time
+- `peak_position`: Position of the first peak, in the units of `x`,
+  computed as `(period/4 - phase) mod period`. For slice indices it is
+  the slice at which the fitted curve peaks
 
 - `R2`: Coefficient of determination
 
@@ -102,7 +101,7 @@ rhythmicity(x, y, fix_period = 24, method = "F")
 #> $period
 #> [1] 24
 #> 
-#> $peakTime
+#> $peak_position
 #> [1] 1.213873
 #> 
 #> $R2
@@ -140,7 +139,7 @@ rhythmicity(x, y, fix_period = 24, method = "FLR")
 #> $period
 #> [1] 24
 #> 
-#> $peakTime
+#> $peak_position
 #> [1] 1.213873
 #> 
 #> $R2
@@ -188,7 +187,7 @@ rhythmicity(x, y, fix_period = NULL, method = "F")
 #>   period 
 #> 13.82691 
 #> 
-#> $peakTime
+#> $peak_position
 #>  period 
 #> 3.31134 
 #> 

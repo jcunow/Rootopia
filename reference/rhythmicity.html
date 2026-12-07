@@ -113,10 +113,9 @@ and <code>period</code>. Only used when <code>fix_period</code> is <code>NULL</c
 <li><p><code>phase</code>: Fitted phase</p></li>
 <li><p><code>offset</code>: Fitted offset</p></li>
 <li><p><code>period</code>: Fitted or fixed period</p></li>
-<li><p><code>peakTime</code>: Position of the first peak, in the units of
-<code>x</code>: <code>(period/4 - phase) mod period</code>. Named for the
-time-series literature the test comes from; on a tube it is a
-circumferential position, not a time</p></li>
+<li><p><code>peak_position</code>: Position of the first peak, in the units of
+<code>x</code>, computed as <code>(period/4 - phase) mod period</code>. For slice
+indices it is the slice at which the fitted curve peaks</p></li>
 <li><p><code>R2</code>: Coefficient of determination</p></li>
 <li><p><code>residual_se</code>: Residual standard error (F-test only)</p></li>
 <li><p><code>df_residual</code>: Residual degrees of freedom (F-test only)</p></li>
@@ -149,7 +148,7 @@ circumferential position, not a time</p></li>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $period</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 24</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> $peakTime</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $peak_position</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.213873</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $R2</span>
@@ -187,7 +186,7 @@ circumferential position, not a time</p></li>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $period</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 24</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> $peakTime</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $peak_position</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.213873</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $R2</span>
@@ -235,7 +234,7 @@ circumferential position, not a time</p></li>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   period </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 13.82691 </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> $peakTime</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $peak_position</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>  period </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 3.31134 </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>

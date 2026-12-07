@@ -42,21 +42,54 @@ morphological traits and adds tools for branching structure, such as
 branch order and the separation of true branch points from roots that
 merely cross.
 
-The rest of this article is a tutorial. Part I follows one minirhizotron
-tube from stitched frames to a depth profile. Part II adds analyses
-built on that profile. Part III covers flatbed scans.
+The rest of this article is a tutorial in three parts. Part I is the
+standard workflow: it follows one minirhizotron tube from stitched
+frames to a depth profile, the endpoint most studies report. Part II
+holds extensions built on that profile; they are optional and used less
+often than the depth profile. Part III covers flatbed scans of washed
+roots, which are processed differently and therefore have a part of
+their own. A section after Part I, “Quality checks and bias”, collects
+checks on the results of Part I, including a test for one-sided root
+distributions around a tube.
 
-## Part I: from a minirhizotron scan to a depth profile
+## Part I: Minirhizotron depth profiles
 
-This part follows the steps most minirhizotron analyses take, in order:
-stitch the frames, segment the roots, align sessions, build a depth map,
-divide it into depth intervals, measure traits per interval and
-summarize the profile.
+This part follows the steps most minirhizotron analyses take, in the
+order of Figure [1](#fig:workflow-chart): stitch the frames, segment the
+roots, align sessions, build a depth map, divide it into depth
+intervals, measure traits per interval and summarize the profile.
+
+![Flow chart. Seven numbered steps run from stitching frames, segmenting
+roots, cleaning, aligning sessions, computing the skeleton, building the
+depth map to forming depth intervals. They lead to six rows of analyses
+under one heading: three orange rows for the segmented image, the
+skeleton and a summary over depth, two green rows for the Part II
+extensions and the Part III branching analysis, and a purple row for
+quality checks and
+bias.](Rootopia_Overview_vignette_files/figure-html/workflow-chart-1.png)
+
+Figure 1: The standard minirhizotron workflow. Blue boxes are
+preparation steps in order (step 1 is needed only when a tube is imaged
+in several frames) and gray boxes can be skipped. The rows below list
+the analyses: orange rows are the traits of the standard workflow,
+grouped by the image they are measured on, with the last one summarizing
+any of those traits over depth; green rows are the extensions of Part II
+and the branching analysis of Part III; the purple row lists the checks
+in the section Quality checks and bias.
 
 ### The images and what they are used for
 
 Three kinds of image appear throughout, and each feeds different
-functions.
+functions. In this article all three come from one scan of one tube: the
+RGB image is the photograph, the segmented root image is what a
+segmentation model returns for that photograph, and the skeleton is
+derived from the segmented root image.
+[`load_flexible_image()`](https://jcunow.github.io/Rootopia/reference/load_flexible_image.md)
+reads image files (PNG, JPEG, BMP, and TIFF with the suggested **tiff**
+package) and image objects already in R: `terra` and `raster` rasters,
+`imager` images (`cimg`), `magick` images, matrices and arrays. It
+returns the format requested with `output_format`, a `terra` raster in
+this article, so the images can come from any source.
 
 | Image | What it is | Used for |
 |----|----|----|
@@ -70,11 +103,13 @@ that every segmentation model returns. The skeleton comes from some
 models and can always be computed from the segmented root image. The RGB
 image is available only if the setup recorded it.
 
-The example tube in this article comes with all three, produced by one
-RootDetector run. The bundled images are stored at reduced resolution to
-keep the package small, and at that resolution the one-pixel lines of
-the supplied skeleton break into short pieces. The examples therefore
-use a skeleton computed from the segmented root image with
+The example tube in this article comes with all three. The segmented
+root image and the skeleton were produced by one run of RootDetector, a
+trained segmentation model for root images (see “Segmenting the roots”).
+The bundled images are stored at reduced resolution to keep the package
+small, and at that resolution the one-pixel lines of the supplied
+skeleton break into short pieces. The examples therefore use a skeleton
+computed from the segmented root image with
 [`skeletonize_image()`](https://jcunow.github.io/Rootopia/reference/skeletonize_image.md).
 
 ``` r
@@ -178,17 +213,26 @@ differences in brightness from dominating the match. `min_overlap` and
 `max_overlap` limit the range of plausible shifts, which helps where the
 correlation alone is not decisive.
 
-`blend` decides how the overlapping pixels are combined. `"linear"`
-fades one frame into the other and suits color scans. `"max"` keeps the
-higher value of the two frames and suits segmented root images: if
-fading were used there, thin roots misaligned by a pixel would appear
-twice as faint copies. `"min"` keeps the lower value, and `"overlay"`
-lets one frame cover the other.
+`blend` decides how the overlapping pixels are combined, and the choice
+depends on whether roots are the higher or the lower pixel value.
+`"linear"` (the default) fades one frame into the other and suits color
+scans. `"max"` keeps the higher value of the two frames. It suits
+segmented root images, where roots are 1 and background is 0, and any
+image with bright roots on a dark background; fading there would turn
+roots misaligned by a pixel into two faint copies. `"min"` keeps the
+lower value and is the counterpart for dark roots on a bright
+background, such as an unsegmented scan of washed roots on a white tray.
+`"overlay"` lets one frame cover the other.
 
 ### Segmenting the roots
 
-Finding roots in a soil image is done outside this package, by a trained
-segmentation model. Two that are used on minirhizotron images are:
+A segmented root image can come from three sources: a brightness
+threshold in Rootopia, or one of two trained segmentation models that
+run outside the package. All three return the same kind of image, so
+every step after this one is the same. They differ in what they can
+handle. A threshold needs good contrast between roots and background.
+The models also work on low-contrast soil images such as minirhizotron
+scans. Two models used on such images are:
 
 - **RootDetector** (Peters *et al.* 2023), which returns the segmented
   root image and a skeleton, and, given scans from two time points, an
@@ -196,8 +240,8 @@ segmentation model. Two that are used on minirhizotron images are:
 - **RootPainter** (Smith *et al.* 2022), which is trained interactively
   and returns the segmented root image.
 
-Rootopia reads common image formats (PNG, JPEG, TIFF, BMP) as well as
-`terra` and `raster` objects, so the choice of model is free.
+Because Rootopia reads common image formats (see above), the choice of
+model is free.
 
 For washed roots on a tray of uniform color, a brightness threshold is
 enough.
@@ -205,7 +249,10 @@ enough.
 separates root from background by brightness, either with one cut for
 the whole image or relative to the local surroundings; `invert = TRUE`
 handles dark roots on a bright tray. This does not work on soil images,
-where wet soil, old roots and organic debris overlap in brightness.
+where wet soil, old roots and organic debris overlap in brightness. Like
+the models, it returns a segmented root image and no skeleton; the next
+sections show how to compute one with
+[`skeletonize_image()`](https://jcunow.github.io/Rootopia/reference/skeletonize_image.md).
 
 ``` r
 
@@ -237,7 +284,7 @@ For later measurement time points of the same tube,
 measures how far the tube has turned relative to the first, and adding
 that shift to the first session’s center keeps the same band throughout.
 With `fixed_rotation = TRUE`, every session keeps the same number of
-rows, which makes sessions comparable (Figure [1](#fig:censor)).
+rows, which makes sessions comparable (Figure [2](#fig:censor)).
 
 ``` r
 
@@ -264,8 +311,11 @@ censored <- rotation_censor(
 discarded margins shaded
 red.](Rootopia_Overview_vignette_files/figure-html/censor-1.png)
 
-Figure 1: The retained window; the margins rotation leaves behind are
-discarded.
+Figure 2: Rows kept for analysis (green outline) and rows cut (red
+shading). Every session is cropped to the same band of the tube wall
+around its rotational center (here the image midpoint), so roots near
+the edges do not appear or vanish between sessions. The band is 900 rows
+wide (fixed_width, adjustable).
 
 This example uses the image midpoint as the center. The rest of Part I
 works on the full image, so the figures show the whole scan.
@@ -282,36 +332,8 @@ Zhang-Suen algorithm (Zhang & Suen 1984); other tools use other thinning
 methods, and further options may be added to Rootopia later.
 
 Different methods produce slightly different center lines, mostly at
-corners, junctions and the ends of short branches. To see how much this
-matters, one full-resolution scan of the example tube (300 dpi, upper
-half of the tube) was measured with three programs. The table lists
-total root length and mean diameter.
-
-| Skeleton | Length estimate | Root length (cm) | Mean diameter (mm) |
-|----|----|----|----|
-| RootDetector | RootDetector | 3213 | – |
-| RootDetector | Rootopia (Kimura) | 3550 | – |
-| Rootopia | Rootopia (Kimura) | 3505 | 0.221 |
-| RhizoVision Explorer | RhizoVision Explorer | 3770 | 0.223 |
-
-The skeletons themselves differ little: measured the same way, the
-RootDetector and Rootopia skeletons give root lengths about 1 % apart.
-Most of the spread between programs comes from how each estimates length
-from a skeleton, and mean diameter agrees closely. Lengths from
-different programs are therefore best not mixed in one analysis; within
-one program and one skeleton method, they are consistent.
-
-Figure [2](#fig:skeleton-compare-file) shows a magnified window of that
-scan.
-
-![A magnified window of the full-resolution scan with the segmented
-roots in light gray and skeleton pixels colored by whether they occur
-only in the RootDetector skeleton, only in the Rootopia skeleton, or in
-both.](figures/skeleton_compare.png)
-
-Figure 2: The skeleton returned by RootDetector and the one computed by
-Rootopia on the full-resolution scan, drawn over the segmented root
-image (light gray), magnified.
+corners, junctions and the ends of short branches. The section “Quality
+checks and bias” measures how much this changes root length.
 
 ### Root length and diameter
 
@@ -360,12 +382,15 @@ zoom_plot(diam_result$distance_map_rast, frac = 0.1,
 ![Local root thickness across the whole scan, with the magnified region
 outlined.](Rootopia_Overview_vignette_files/figure-html/diameter-1.png)
 
-Figure 3: Distance from each root pixel to the nearest non-root pixel.
+Figure 3: Distance from each root pixel to the nearest non-root pixel,
+in pixels: large in the middle of thick roots, small in thin ones. The
+outlined region is magnified in the next figure.
 
 ![The same thickness map magnified to native
 resolution.](Rootopia_Overview_vignette_files/figure-html/diameter-2.png)
 
-Figure 4: The same distance map, magnified.
+Figure 4: Magnified region of the distance map above, at native
+resolution.
 
 ### From image position to soil depth
 
@@ -430,7 +455,10 @@ across the rows grows with the angle while the left-to-right depth
 gradient
 shrinks.](Rootopia_Overview_vignette_files/figure-html/angle-maps-1.png)
 
-Figure 5: The same tube at insertion angles of 15, 45 and 75 degrees.
+Figure 5: Depth maps of one 7 cm tube installed at 15, 45 and 75 degrees
+from vertical. Color is depth below the soil surface in centimeters, on
+one scale for all three. The horizontal axis runs along the tube and the
+vertical axis around its circumference.
 
 ``` r
 
@@ -473,8 +501,9 @@ of tube falls from 7 cm to 0 while depth around a 7 cm tube rises from 0
 to 7 cm, crossing at 45
 degrees.](Rootopia_Overview_vignette_files/figure-html/angle-terms-1.png)
 
-Figure 6: Depth covered by 7 cm of a 7 cm tube, along its length and
-around it, against insertion angle.
+Figure 6: Depth gained along 7 cm of tube length (blue) and depth gained
+going around a 7 cm tube diameter (orange), against insertion angle from
+vertical. The two are equal at 45 degrees (dotted line).
 
 ``` r
 
@@ -519,8 +548,9 @@ terra::plot(depth_map, main = "Depth map (cm)")
 to deep at the
 other.](Rootopia_Overview_vignette_files/figure-html/depthmap-1.png)
 
-Figure 7: Depth map of the example tube in centimeters; the soil surface
-is at the left.
+Figure 7: Depth below the soil surface (cm) of every pixel of the
+example tube, for a 7 cm tube inserted at 45 degrees from vertical. The
+soil surface is at the left.
 
 #### Depth intervals
 
@@ -529,7 +559,8 @@ over depth intervals. Pooling roots over a few centimeters gives a
 stable value, while very thin slices, a millimeter or so, would mostly
 reflect where single roots happen to cross.
 [`binning()`](https://jcunow.github.io/Rootopia/reference/binning.md)
-groups the depth map into intervals of a chosen width, here 5 cm. With
+groups the depth map into intervals of a chosen width, here 5 cm; these
+intervals are also called bins, after the function name. With
 `round_option = "floor"`, each interval is labeled by its shallow edge,
 so the interval labeled 5 holds depths from 5 to 10 cm.
 
@@ -548,7 +579,9 @@ terra::plot(depth_bins, main = "Depth bins")
 constant
 color.](Rootopia_Overview_vignette_files/figure-html/bins-1.png)
 
-Figure 8: The depth map reduced to bins.
+Figure 8: The depth map grouped into 5 cm depth intervals (bins; width
+set by nn, adjustable). Each color is one interval, labeled by its
+shallow edge in cm.
 
 ### Traits per depth interval
 
@@ -669,7 +702,9 @@ ggplot(depth_data, aes(x = depth, y = rootlength.density)) +
 ![Root length density per depth bin, drawn as horizontal bars down the
 profile.](Rootopia_Overview_vignette_files/figure-html/profile-plots-1.png)
 
-Figure 9: Root length density per depth bin.
+Figure 9: Root length density (cm of root per square centimeter of tube
+wall) in each 5 cm depth interval of the example tube; depth increases
+downward.
 
 ``` r
 
@@ -696,7 +731,8 @@ ggplot(depth_data, aes(x = depth, y = rootpx.cumulative)) +
 ![Cumulative root accumulation against
 depth.](Rootopia_Overview_vignette_files/figure-html/profile-plots-2.png)
 
-Figure 10: Cumulative root accumulation with depth.
+Figure 10: Cumulative share of all root pixels from the surface down to
+each depth; the curve ends at 1.
 
 ### Putting it together
 
@@ -930,7 +966,13 @@ draw$profile <- function() {
 area, the skeleton, local root thickness, the binned depth map, and the
 root length density profile against depth.](figures/overview_panels.png)
 
-Figure 11: The minirhizotron workflow in six panels.
+Figure 11: One tube at each step of the workflow, depth running down the
+page. Scan: the RGB photograph. Segmentation: root pixels in blue.
+Skeleton: one-pixel center lines (orange) over root (blue). Diameter:
+root diameter in mm, thin roots yellow and thick roots purple. Depth
+bins: depth intervals of 5 cm (nn, adjustable), one color each, with
+roots in black. Profile: root length density per depth interval. Red
+boxes mark the window magnified in each inset.
 
 ``` r
 
@@ -963,23 +1005,247 @@ result <- root_depth_metrics(
 )
 ```
 
-## Part II: further analyses for minirhizotron tubes
+## Quality checks and bias
 
-The analyses in this part go beyond the standard depth profile. They use
-the same images and depth map, but describe the direction in which roots
-grow, whether roots are distributed evenly around the tube, how whole
-depth distributions differ, how roots change between sessions, and the
-color and texture of the soil.
+Most functions return a number for any input of the right type, so a
+wrong image or a poor segmentation gives a wrong value without an error.
+This section collects checks and a test for bias to run on the results
+of Part I. The check for the branching network comes at the end of Part
+III.
+
+### Skeleton and length estimates
+
+Skeleton methods produce slightly different center lines, mostly at
+corners, junctions and the ends of short branches. To see how much this
+matters, one full-resolution scan of the example tube (300 dpi, upper
+half of the tube) was measured with three programs. The table lists
+total root length and mean diameter.
+
+| Skeleton | Length estimate | Root length (cm) | Mean diameter (mm) |
+|----|----|----|----|
+| RootDetector | RootDetector | 3213 | – |
+| RootDetector | Rootopia (Kimura) | 3550 | – |
+| Rootopia | Rootopia (Kimura) | 3505 | 0.221 |
+| RhizoVision Explorer | RhizoVision Explorer | 3770 | 0.223 |
+
+The skeletons themselves differ little: measured the same way, the
+RootDetector and Rootopia skeletons give root lengths about 1 % apart.
+Most of the spread between programs comes from how each estimates length
+from a skeleton, and mean diameter agrees closely. Lengths from
+different programs are therefore best not mixed in one analysis; within
+one program and one skeleton method, they are consistent.
+
+Figure [12](#fig:skeleton-compare-file) shows a magnified window of that
+scan.
+
+![A magnified window of the full-resolution scan with the segmented
+roots in light gray and skeleton pixels colored by whether they occur
+only in the RootDetector skeleton, only in the Rootopia skeleton, or in
+both.](figures/skeleton_compare.png)
+
+Figure 12: Two skeletons of the same roots in a magnified window of the
+full-resolution scan: the one supplied by RootDetector (the segmentation
+model that produced this scan’s segmentation) and the one computed by
+Rootopia. Light gray is segmented root. Black pixels are in both
+skeletons, orange pixels only in the RootDetector skeleton and blue
+pixels only in the Rootopia skeleton. The two nearly coincide; the few
+pixels that differ are mostly at line ends. Axes are pixel coordinates.
+
+### Specks and holes
+
+[`report_image_components()`](https://jcunow.github.io/Rootopia/reference/report_image_components.md)
+summarizes the sizes of the specks and holes in a segmented image, which
+helps in choosing the limits of
+[`clean_image()`](https://jcunow.github.io/Rootopia/reference/clean_image.md).
+
+### Roots around the tube circumference
+
+In a tube, roots are not always spread evenly around the circumference.
+More roots may grow along the upper or the lower side, for example
+because of gravitropism or the insertion angle. Testing for such a
+pattern takes two steps: dividing the image into bands around the
+circumference, and testing whether a trait varies systematically between
+them.
+
+[`slice_rotation()`](https://jcunow.github.io/Rootopia/reference/slice_rotation.md)
+divides the image into a chosen number of bands of rows, each a slice of
+the circumference, here 48. Root length density is then measured in
+every slice (Figure [13](#fig:slices)). Anything else that blocks the
+view, such as tape on the tube, also creates a one-sided pattern, so
+such areas should be cropped away first.
+
+``` r
+
+# Trim the shallowest quarter of the depth axis (columns), where the tape and
+# the noisiest soil sit. The rotation axis is left whole, since that is what the
+# slices below are cut along.
+e <- terra::ext(root_layer)
+rot_layer <- terra::crop(root_layer,
+                         terra::ext(e[1] + e[2] / 4, e[2], e[3], e[4]))
+
+# create circumferential zones
+n_slices <- 48
+slices <- slice_rotation(rot_layer, n_slices)
+
+terra::plot(rot_layer, maxcell = Inf)
+
+# Every fourth slice boundary, so the bands stay legible: each pair of
+# adjacent red lines bounds four of the zones the trait below is measured in.
+re    <- terra::ext(rot_layer)
+edges <- seq(re[3], re[4], length.out = n_slices + 1)
+graphics::abline(h = edges[seq(1, length(edges), by = 4)],
+                 col = "red", lwd = 1, lty = 2)
+```
+
+![Segmented scan cropped to the circumferential slices used
+below.](Rootopia_Overview_vignette_files/figure-html/slices-1.png)
+
+Figure 13: The segmented scan cut into 48 slices around the
+circumference (n_slices, adjustable). Red dashed lines mark every fourth
+slice boundary, so each pair of lines encloses four slices.
+
+``` r
+
+
+# tallies from the segmented root image: roots = 1, soil/background = 0
+n_root <- function(s) {
+  v <- terra::values(s, mat = FALSE); sum(v > 0, na.rm = TRUE)
+}
+n_soil <- function(s) {
+  v <- terra::values(s, mat = FALSE); sum(v == 0, na.rm = TRUE)
+}
+
+slice_traits <- data.frame(
+  slice   = seq_len(n_slices),
+  rootlen = sapply(slices, root_length, unit = "cm", dpi = dpi,
+                   show_messages = FALSE),  # cm
+  rootpx  = sapply(slices, n_root),
+  soilpx  = sapply(slices, n_soil)
+)
+
+# root length per observed area (root + soil pixels)
+slice_traits$rld <- slice_traits$rootlen /
+                    ((slice_traits$rootpx + slice_traits$soilpx) *
+                       (2.54 / dpi)^2)
+```
+
+[`rhythmicity()`](https://jcunow.github.io/Rootopia/reference/rhythmicity.md)
+then fits a sine wave to the trait along the slices and tests whether
+its amplitude differs from zero. The period of the sine, the length of
+one full cycle, is set to the number of slices, so one cycle is one full
+turn of the tube. The fit returns three quantities: the mean level
+around the tube (`offset`), half the difference between the highest and
+lowest point (`amplitude`), and the slice at which the curve peaks
+(`peak_position`), shown in Figure [14](#fig:rhythm-plots-1) and as a
+cross-section of the tube in Figure [15](#fig:rhythm-plots-2). The test
+follows the likelihood-based rhythmicity tests of Ding *et al.* (2021).
+
+``` r
+
+res <- rhythmicity(
+  x          = slice_traits$slice,
+  y          = slice_traits$rld,
+  fix_period = n_slices,
+  method     = "F"
+)
+
+cat(sprintf("Mean %.4f | Amplitude %.4f | Phase %.2f | R2 %.3f | p %.4f\n",
+            res$offset, res$amplitude, res$phase, res$R2, res$p_value))
+#> Mean 6.0539 | Amplitude 2.4897 | Phase 39.79 | R2 0.669 | p 0.0000
+```
+
+``` r
+
+# Smooth fitted sine over the slice index
+fit_df <- data.frame(slice = seq(1, n_slices, length.out = 200))
+fit_df$rld <- res$amplitude *
+              sin(2 * pi / n_slices * (fit_df$slice + res$phase)) +
+              res$offset
+
+ggplot(slice_traits, aes(slice, rld)) +
+  geom_point(color = "gray50") +
+  geom_line(data = fit_df, color = "coral", linewidth = 1) +
+  geom_hline(yintercept = res$offset, color = "gray40", linetype = 3) +
+  annotate("text", x = 1, y = res$offset, hjust = 0, vjust = -0.5,
+           size = 3, color = "gray30", label = "offset (mean around the tube)") +
+  annotate("segment", x = res$peak_position, xend = res$peak_position,
+           y = res$offset, yend = res$offset + res$amplitude,
+           linetype = 2, color = "firebrick3") +
+  annotate("text", x = res$peak_position, y = res$offset + res$amplitude,
+           hjust = -0.08, vjust = 0.5, size = 3, color = "firebrick3",
+           label = sprintf("peak at slice %.1f", res$peak_position)) +
+  annotate("text", x = Inf, y = Inf, hjust = 1.05, vjust = 1.5,
+           label = sprintf("A = %.4f, R2 = %.3f, p = %.4f",
+                           res$amplitude, res$R2, res$p_value)) +
+  theme_minimal() +
+  labs(x = "Circumferential slice (1 = top row of the image)",
+       y = "Root Length Density (cm / cm2)",
+       title = "Root distribution around tube circumference")
+```
+
+![Root length density against position around the tube circumference,
+with the fitted sine
+curve.](Rootopia_Overview_vignette_files/figure-html/rhythm-plots-1.png)
+
+Figure 14: Root length density in each circumferential slice (dots) with
+the fitted sine wave (orange). The dotted line is the mean around the
+tube (offset) and the dashed line marks the fitted peak (peak_position).
+
+``` r
+
+
+# cross section view
+inner <- 6
+ggplot(slice_traits, aes(slice, rld + inner)) +
+  geom_col(fill = "steelblue") +
+  # In polar coordinates a vertical line is a radius, so this marks the fitted
+  # peak.
+  geom_vline(xintercept = res$peak_position, color = "firebrick3",
+             linetype = 2, linewidth = 0.8) +
+  coord_polar(start = pi) +
+  xlab("") + ylab("") +
+  ggtitle("Circumferential Root Length Distribution") +
+  theme_light() +
+  theme(axis.text = element_blank()) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 0, ymax = inner,
+           fill = "white", color = NA)
+```
+
+![The same distribution drawn on polar axes as a cross-section through
+the
+tube.](Rootopia_Overview_vignette_files/figure-html/rhythm-plots-2.png)
+
+Figure 15: The same slice values as a cross-section of the tube. Each
+bar is one slice and its length is root length density; the white disk
+is the tube interior and the red line marks the fitted peak.
+
+A significant amplitude means more roots on one side of the tube. If the
+pattern is clearly an upper-side or lower-side effect, the position of
+the peak can also locate the rotational center of the tube:
+`peak_position` divided by the number of slices gives its position as a
+fraction of the image height, counted from the top row. This works only
+with a positive amplitude; a negative one means the fitted peak is in
+fact the low point.
+
+## Part II: Extensions for minirhizotron tubes
+
+The analyses in this part are extensions of the standard workflow in
+Part I. They are optional and used less often than the depth profile,
+and each can be read on its own. They use the same images and depth map,
+but describe the direction in which roots grow, how whole depth
+distributions differ, how roots change between sessions, and the color
+and texture of the soil.
 
 ### Growth direction and downward growth
 
 Roots grow in a direction, and in a minirhizotron that direction says
 whether they are heading deeper or spreading sideways along the tube
-wall. Rootopia assigns each skeleton pixel one of eight directions, at
-45-degree steps, pointing to the neighboring pixel the root continues
-toward. Figure [12](#fig:angle-panels) shows these directions for part
-of the example tube: 0 degrees points up the image, 180 degrees straight
-down the depth axis, and 90 and 270 degrees around the tube.
+wall. Rootopia assigns each skeleton pixel one of eight directions
+(called D8), at 45-degree steps, pointing to the neighboring pixel the
+root continues toward. Figure [16](#fig:angle-panels) shows these
+directions for part of the example tube: 0 degrees points up the image,
+180 degrees straight down the depth axis, and 90 and 270 degrees around
+the tube.
 
 ``` r
 
@@ -1081,8 +1347,12 @@ away. One window is outlined and magnified as an inset, and a color
 wheel gives the directions that
 occur.](Rootopia_Overview_vignette_files/figure-html/angle-panels-1.png)
 
-Figure 12: Growth direction of each skeleton pixel in the shallow part
-of the example tube.
+Figure 16: Growth direction of each skeleton pixel, in the shallow part
+of the example tube. Color is one of eight 45-degree direction classes
+(D8), read from the wheel: 0 degrees is up the image, 180 degrees is
+straight down the depth axis, and 90 and 270 degrees run around the
+tube. Only directions that occur are on the wheel. The outlined window
+is magnified in the inset.
 
 ``` r
 
@@ -1113,170 +1383,6 @@ Growth direction and
 need a depth gradient, so they apply to minirhizotrons and rhizotrons
 but not to flatbed scans. Both can also be computed per depth interval.
 
-### Roots around the tube circumference
-
-In a tube, roots are not always spread evenly around the circumference.
-More roots may grow along the upper or the lower side, for example
-because of gravitropism or the insertion angle. Testing for such a
-pattern takes two steps: dividing the image into bands around the
-circumference, and testing whether a trait varies systematically between
-them.
-
-[`slice_rotation()`](https://jcunow.github.io/Rootopia/reference/slice_rotation.md)
-divides the image into a chosen number of bands of rows, each a slice of
-the circumference, here 48. Root length density is then measured in
-every slice (Figure [13](#fig:slices)). Anything else that blocks the
-view, such as tape on the tube, also creates a one-sided pattern, so
-such areas should be cropped away first.
-
-``` r
-
-# Trim the shallowest quarter of the depth axis (columns), where the tape and
-# the noisiest soil sit. The rotation axis is left whole, since that is what the
-# slices below are cut along.
-e <- terra::ext(root_layer)
-rot_layer <- terra::crop(root_layer,
-                         terra::ext(e[1] + e[2] / 4, e[2], e[3], e[4]))
-
-# create circumferential zones
-n_slices <- 48
-slices <- slice_rotation(rot_layer, n_slices)
-
-terra::plot(rot_layer, maxcell = Inf)
-
-# Every fourth slice boundary, so the bands stay legible: each pair of
-# adjacent red lines bounds four of the zones the trait below is measured in.
-re    <- terra::ext(rot_layer)
-edges <- seq(re[3], re[4], length.out = n_slices + 1)
-graphics::abline(h = edges[seq(1, length(edges), by = 4)],
-                 col = "red", lwd = 1, lty = 2)
-```
-
-![Segmented scan cropped to the circumferential slices used
-below.](Rootopia_Overview_vignette_files/figure-html/slices-1.png)
-
-Figure 13: The circumferential slices used below.
-
-``` r
-
-
-# tallies from the segmented root image: roots = 1, soil/background = 0
-n_root <- function(s) {
-  v <- terra::values(s, mat = FALSE); sum(v > 0, na.rm = TRUE)
-}
-n_soil <- function(s) {
-  v <- terra::values(s, mat = FALSE); sum(v == 0, na.rm = TRUE)
-}
-
-slice_traits <- data.frame(
-  slice   = seq_len(n_slices),
-  rootlen = sapply(slices, root_length, unit = "cm", dpi = dpi,
-                   show_messages = FALSE),  # cm
-  rootpx  = sapply(slices, n_root),
-  soilpx  = sapply(slices, n_soil)
-)
-
-# root length per observed area (root + soil pixels)
-slice_traits$rld <- slice_traits$rootlen /
-                    ((slice_traits$rootpx + slice_traits$soilpx) *
-                       (2.54 / dpi)^2)
-```
-
-[`rhythmicity()`](https://jcunow.github.io/Rootopia/reference/rhythmicity.md)
-then fits a sine wave to the trait along the slices and tests whether
-its amplitude differs from zero. The period of the sine, the length of
-one full cycle, is set to the number of slices, so one cycle is one full
-turn of the tube. The fit returns three quantities: the mean level
-around the tube (`offset`), half the difference between the highest and
-lowest point (`amplitude`), and the slice at which the curve peaks
-(`peakTime`), shown in Figure [14](#fig:rhythm-plots-1) and as a
-cross-section of the tube in Figure [15](#fig:rhythm-plots-2). The test
-follows the likelihood-based rhythmicity tests of Ding *et al.* (2021).
-
-``` r
-
-res <- rhythmicity(
-  x          = slice_traits$slice,
-  y          = slice_traits$rld,
-  fix_period = n_slices,
-  method     = "F"
-)
-
-cat(sprintf("Mean %.4f | Amplitude %.4f | Phase %.2f | R2 %.3f | p %.4f\n",
-            res$offset, res$amplitude, res$phase, res$R2, res$p_value))
-#> Mean 6.0539 | Amplitude 2.4897 | Phase 39.79 | R2 0.669 | p 0.0000
-```
-
-``` r
-
-# Smooth fitted sine over the slice index
-fit_df <- data.frame(slice = seq(1, n_slices, length.out = 200))
-fit_df$rld <- res$amplitude *
-              sin(2 * pi / n_slices * (fit_df$slice + res$phase)) +
-              res$offset
-
-ggplot(slice_traits, aes(slice, rld)) +
-  geom_point(color = "gray50") +
-  geom_line(data = fit_df, color = "coral", linewidth = 1) +
-  geom_hline(yintercept = res$offset, color = "gray40", linetype = 3) +
-  annotate("text", x = 1, y = res$offset, hjust = 0, vjust = -0.5,
-           size = 3, color = "gray30", label = "offset (mean around the tube)") +
-  annotate("segment", x = res$peakTime, xend = res$peakTime,
-           y = res$offset, yend = res$offset + res$amplitude,
-           linetype = 2, color = "firebrick3") +
-  annotate("text", x = res$peakTime, y = res$offset + res$amplitude,
-           hjust = -0.08, vjust = 0.5, size = 3, color = "firebrick3",
-           label = sprintf("peak at slice %.1f", res$peakTime)) +
-  annotate("text", x = Inf, y = Inf, hjust = 1.05, vjust = 1.5,
-           label = sprintf("A = %.4f, R2 = %.3f, p = %.4f",
-                           res$amplitude, res$R2, res$p_value)) +
-  theme_minimal() +
-  labs(x = "Circumferential slice (1 = top row of the image)",
-       y = "Root Length Density (cm / cm2)",
-       title = "Root distribution around tube circumference")
-```
-
-![Root length density against position around the tube circumference,
-with the fitted sine
-curve.](Rootopia_Overview_vignette_files/figure-html/rhythm-plots-1.png)
-
-Figure 14: Root length density around the circumference, with the fitted
-sine.
-
-``` r
-
-
-# cross section view
-inner <- 6
-ggplot(slice_traits, aes(slice, rld + inner)) +
-  geom_col(fill = "steelblue") +
-  # In polar coordinates a vertical line is a radius, so this marks the fitted
-  # peak.
-  geom_vline(xintercept = res$peakTime, color = "firebrick3",
-             linetype = 2, linewidth = 0.8) +
-  coord_polar(start = pi) +
-  xlab("") + ylab("") +
-  ggtitle("Circumferential Root Length Distribution") +
-  theme_light() +
-  theme(axis.text = element_blank()) +
-  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 0, ymax = inner,
-           fill = "white", color = NA)
-```
-
-![The same distribution drawn on polar axes as a cross-section through
-the
-tube.](Rootopia_Overview_vignette_files/figure-html/rhythm-plots-2.png)
-
-Figure 15: The same distribution on polar axes.
-
-A significant amplitude means more roots on one side of the tube. If the
-pattern is clearly an upper-side or lower-side effect, the position of
-the peak can also locate the rotational center of the tube: `peakTime`
-divided by the number of slices gives its position as a fraction of the
-image height, counted from the top row. This works only with a positive
-amplitude; a negative one means the fitted peak is in fact the low
-point.
-
 ### Comparing depth distributions
 
 Mean rooting depth summarizes a profile by where the bulk of its roots
@@ -1284,7 +1390,7 @@ lies, but it says nothing about the shape of the profile. Two profiles
 with the same mean rooting depth can differ completely: one with all
 roots at intermediate depth, the other with roots near the surface and
 again deep down. Such profiles take up water and nutrients from
-different soil layers. Figure [16](#fig:profile-shapes) shows a
+different soil layers. Figure [17](#fig:profile-shapes) shows a
 reference profile (blue) next to three others (orange): a bimodal
 profile with the same mean rooting depth (solid), the same profile 10 cm
 deeper (dotted), and a profile with equal root at every depth
@@ -1341,8 +1447,11 @@ bimodal profile, plotted with depth increasing downward. Both have the
 same mean rooting
 depth.](Rootopia_Overview_vignette_files/figure-html/profile-shapes-1.png)
 
-Figure 16: Four root profiles; the bimodal one has the same mean rooting
-depth as the reference.
+Figure 17: Share of root length in each 5 cm depth interval for a
+reference profile (blue) and three alternatives (orange): a bimodal
+profile with the same mean rooting depth (solid), the reference 10 cm
+deeper (dotted) and equal root at every depth (dot-dash). The gray line
+is the mean rooting depth of the reference. Depth increases downward.
 
 ``` r
 
@@ -1360,7 +1469,7 @@ distance of 10 cm. Profiles of different shape give a distance that
 reflects both how much of the root has to be moved and how far.
 
 The distance can be read from the cumulative profiles: it is the area
-between the two curves. In Figure [17](#fig:wasserstein), the reference
+between the two curves. In Figure [18](#fig:wasserstein), the reference
 profile is compared with the same profile 10 and 35 cm deeper, with an
 even profile, and with the bimodal profile from above.
 
@@ -1402,7 +1511,11 @@ shaded: the same profile 10 cm deeper, 35 cm deeper, an even profile,
 and a bimodal profile with the same mean rooting depth as the
 reference.](Rootopia_Overview_vignette_files/figure-html/wasserstein-1.png)
 
-Figure 17: Earth-mover distance as the area between cumulative profiles.
+Figure 18: The distance between two root profiles (Wasserstein or
+earth-mover distance) is the shaded area between their cumulative
+curves. Each panel compares the reference (blue) with another profile
+(orange); the distance in cm, the average depth the root must move to
+turn one profile into the other, is printed at the top.
 
 ``` r
 
@@ -1469,13 +1582,20 @@ or mosaics whose frames were exposed differently, limit what they can
 show.
 
 [`classify_soil_rgb()`](https://jcunow.github.io/Rootopia/reference/classify_soil_rgb.md)
-assigns every pixel to a material class, such as dark soil, red soil,
-root or tape, by comparing its color with reference colors. Pixels that
-match no class closely are left unclassified. The reference colors can
-be adapted to a scanner with
-[`build_soil_centroids()`](https://jcunow.github.io/Rootopia/reference/build_soil_centroids.md).
-Figure [18](#fig:soil-classify) shows the class map beside the scan, and
-Figure [19](#fig:soil-plot) how similar the classes are in color.
+assigns every pixel to a material class by comparing its color with
+reference colors in the CIELAB color space. The five default classes are
+dark soil, red soil, root, silver tape and coarse debris. Pixels that
+match no class closely, judged by a maximum distance per class, are left
+unclassified. The default reference colors were calibrated on the
+Oulanka 2023 minirhizotron scans, from one scanner, site and protocol,
+so for other data they should be rebuilt with
+[`build_soil_centroids()`](https://jcunow.github.io/Rootopia/reference/build_soil_centroids.md)
+from colors picked in your own images. Dark and red soil lie close
+together in color, about 10 CIELAB units apart in the defaults, so watch
+the share of unclassified pixels when you separate them. A class is a
+color category: the classification uses color only. Figure
+[19](#fig:soil-classify) shows the class map beside the scan, and Figure
+[20](#fig:soil-plot) how similar the classes are in color.
 
 ``` r
 
@@ -1495,7 +1615,9 @@ zoom_plot(result$map, main = "Classified", frac = 0.25, center = c(0.6, 0.45),
 each assigned class can be checked against the color it came
 from.](Rootopia_Overview_vignette_files/figure-html/soil-classify-1.png)
 
-Figure 18: Scan and class map over the same window.
+Figure 19: The same window of the tube twice. Left: the RGB scan. Right:
+each pixel assigned to a soil material class (for example dark soil, red
+soil, root or tape); unmatched pixels are left unclassified.
 
 ``` r
 
@@ -1511,12 +1633,26 @@ plot_soil_classification(result)
 inter-class distances in LAB color
 space.](Rootopia_Overview_vignette_files/figure-html/soil-plot-1.png)
 
-Figure 19: Soil classes with their distances in LAB color space.
+Figure 20: Soil classes and how similar they are in color. The tree
+joins classes that lie close together in the perceptual CIELAB color
+space at lower heights; classes joined only near the top differ most in
+color.
 
 [`analyze_soil_texture()`](https://jcunow.github.io/Rootopia/reference/analyze_soil_texture.md)
-describes the texture of the image with gray-level co-occurrence
-measures from the **glcm** package, such as variance, contrast and
-entropy within a moving window (Figure [20](#fig:soil-texture)).
+describes how brightness varies from pixel to pixel, which is what the
+eye reads as a smooth or a coarse surface. It first converts the color
+image to gray and reduces it to a small number of gray levels (`grays`).
+Within a moving window (`window`), it then counts how often each pair of
+gray levels occurs in neighboring pixels. This count is the gray-level
+co-occurrence matrix (GLCM), and the **glcm** package summarizes it with
+statistics. Variance is the spread of gray levels; second moment is high
+when a few pairs of levels dominate, which means a uniform texture;
+entropy is high when many pairs occur about equally often, which means
+an irregular texture; correlation measures how well a pixel’s gray level
+predicts that of its neighbor. Further statistics, such as contrast, are
+available through `metrics`. The result is one raster per statistic,
+each cell holding the value for the window centered on it (Figure
+[21](#fig:soil-texture)).
 
 ``` r
 
@@ -1533,16 +1669,20 @@ terra::plot(tex)
 correlation and
 entropy.](Rootopia_Overview_vignette_files/figure-html/soil-texture-1.png)
 
-Figure 20: Four GLCM texture rasters of the scan.
+Figure 21: Texture of the scan in a 5 x 5 pixel moving window (window,
+adjustable), measured with four gray-level co-occurrence matrix (GLCM)
+statistics: variance, second moment, correlation and entropy. Gray
+levels are reduced to 12 (grays, adjustable) before the matrices are
+built.
 
 The soil directly around roots, the rhizosphere, can differ from the
 bulk soil.
 [`create_root_buffer()`](https://jcunow.github.io/Rootopia/reference/create_root_buffer.md)
-draws a band of chosen width around every root, so that color or texture
-can be compared between roots, the band around them and the remaining
-soil. Figures [21](#fig:root-buffer-1) to [23](#fig:root-buffer-3) show
-bands of 3 and 10 pixels, and Figure [24](#fig:rgb-zones) compares the
-brightness of the three groups.
+draws a band of chosen width around every root, called the halo, so that
+color or texture can be compared between roots, their halo and the
+remaining soil. Figures [22](#fig:root-buffer-1) to
+[24](#fig:root-buffer-3) show halos of 3 and 10 pixels, and Figure
+[25](#fig:rgb-zones) compares the brightness of the three groups.
 
 ``` r
 
@@ -1555,31 +1695,35 @@ zoom_plot(halo, main = "Rhizosphere halo (width 3)", frac = 0.1)
 magnified region
 outlined.](Rootopia_Overview_vignette_files/figure-html/root-buffer-1.png)
 
-Figure 21: A rhizosphere halo three pixels wide.
+Figure 22: Halo only (roots excluded): the soil pixels within 3 pixels
+of any root, measured over a square neighborhood (width, adjustable).
+The outlined region is magnified in the next figure.
 
 ![The same halo magnified to native
 resolution.](Rootopia_Overview_vignette_files/figure-html/root-buffer-2.png)
 
-Figure 22: The same halo at native resolution.
+Figure 23: Magnified region of the 3-pixel halo above, at native
+resolution.
 
 ``` r
 
 
-halo10 <- create_root_buffer(root_layer, width = 10, halo_only = FALSE,
+# Same window as the 3 px halo above: default center and the same frac.
+halo10 <- create_root_buffer(root_layer, width = 10, halo_only = TRUE,
                              kernel = "circle")
-zoom_plot(halo10, main = "Roots + halo (width 10)", frac = 0.25,
+zoom_plot(halo10, main = "Rhizosphere halo (width 10)", frac = 0.1,
           overview = FALSE)
 ```
 
-![Roots together with their width-10
-halo.](Rootopia_Overview_vignette_files/figure-html/root-buffer-3.png)
+![The same window with a halo of width 10 pixels around each
+root.](Rootopia_Overview_vignette_files/figure-html/root-buffer-3.png)
 
-Figure 23: Roots with a halo ten pixels wide.
+Figure 24: The same window with a 10-pixel halo (roots excluded).
 
 ``` r
 
-# A 10 px halo with roots excluded, so the three groups do not overlap.
-halo_only <- create_root_buffer(root_layer, width = 10, halo_only = TRUE,
+# A 3 px halo with roots excluded, so the three groups do not overlap.
+halo_only <- create_root_buffer(root_layer, width = 3, halo_only = TRUE,
                                 kernel = "circle")
 
 # The unweighted mean of the three channels. This is not luminosity: a
@@ -1620,16 +1764,31 @@ graphics::legend("topright", bty = "n", lwd = 2, col = cols[names(dens)],
 soil immediately around the roots, and the remaining bulk
 peat.](Rootopia_Overview_vignette_files/figure-html/rgb-zones-1.png)
 
-Figure 24: Brightness of root, halo and background pixels.
+Figure 25: Distribution of pixel brightness (mean of the red, green and
+blue values) for three groups: root pixels, the soil in the 3-pixel halo
+around the roots (roots excluded), and all remaining soil (bulk peat).
 
-## Part III: flatbed scans
+## Part III: Flatbed scans
 
 Flatbed scans of excavated, washed roots are the standard source for
 morphological root traits such as length, diameter and their
 distributions. They have no depth axis, but they show roots laid flat
 and unobstructed, which also allows the branching structure to be
-analyzed. The same functions as in Part I apply, with
-`geometry = "flat"` wherever depth would be used.
+analyzed. Because the preparation differs from the tube workflow,
+flatbed scans have a part of their own. Length, area and diameter use
+the same functions as in Part I, with `geometry = "flat"` wherever depth
+would be used. The table shows which preparation steps carry over.
+
+| Step | Minirhizotron tubes (Part I) | Flatbed scans (this part) |
+|----|----|----|
+| Stitching frames | joins the overlapping frames of a tube | not used in this article |
+| Segmentation | trained model, because soil images have low contrast | brightness threshold where the contrast is good (see “Segmenting the roots”) |
+| Aligning sessions | crops sessions to the same band of the tube | not used: there is no tube to turn |
+| Depth map and depth intervals | depth from the tube geometry | not used: there is no depth axis |
+| Cleaning specks and holes | optional, used with care | used before the skeleton is computed |
+| Skeleton | from the model or [`skeletonize_image()`](https://jcunow.github.io/Rootopia/reference/skeletonize_image.md) | [`skeletonize_image()`](https://jcunow.github.io/Rootopia/reference/skeletonize_image.md), then spur pruning |
+| Branching structure | not shown in this article | [`branch_order_map()`](https://jcunow.github.io/Rootopia/reference/branch_order_map.md) and branch order |
+| Length and diameter | [`root_length()`](https://jcunow.github.io/Rootopia/reference/root_length.md), [`root_diameter()`](https://jcunow.github.io/Rootopia/reference/root_diameter.md) | the same functions |
 
 ### Cleaning the segmented root image
 
@@ -1638,8 +1797,8 @@ such as soil particles or dust, and small holes inside roots. Specks
 would be counted as tiny separate roots, and holes become small loops in
 the skeleton.
 [`clean_image()`](https://jcunow.github.io/Rootopia/reference/clean_image.md)
-removes both up to a chosen size. Figures [25](#fig:fb-clean-1) to
-[27](#fig:fb-clean-3) show part of the example scan before and after
+removes both up to a chosen size. Figures [26](#fig:fb-clean-1) to
+[28](#fig:fb-clean-3) show part of the example scan before and after
 cleaning.
 
 ``` r
@@ -1673,13 +1832,13 @@ zoom_plot(seg_fb,   main = "Before cleaning", frac = fb_frac,
 ![Whole segmented flatbed scan with the magnified window
 outlined.](Rootopia_Overview_vignette_files/figure-html/fb-clean-1.png)
 
-Figure 25: The segmented flatbed scan before cleaning, with the
-magnified window outlined.
+Figure 26: Segmented flatbed scan before cleaning. The outlined window
+is magnified in the next two figures.
 
 ![Magnified window before cleaning, with small specks
 visible.](Rootopia_Overview_vignette_files/figure-html/fb-clean-2.png)
 
-Figure 26: The same window before cleaning.
+Figure 27: Magnified window before cleaning: small specks are visible.
 
 ``` r
 
@@ -1690,7 +1849,9 @@ zoom_plot(fb_clean, main = "After cleaning", frac = fb_frac, center = fb_ctr,
 ![Magnified window after cleaning, without
 specks.](Rootopia_Overview_vignette_files/figure-html/fb-clean-3.png)
 
-Figure 27: The same window after cleaning.
+Figure 28: The same window after cleaning, which removes objects and
+fills holes of up to 50 pixels (drop_objects_upto, fill_holes_upto;
+adjustable).
 
 ### Skeleton and spur pruning
 
@@ -1699,7 +1860,7 @@ spurs, where the outline of a root is uneven. They are not roots, but
 each adds a tip and a branch point.
 [`prune_skeleton()`](https://jcunow.github.io/Rootopia/reference/prune_skeleton.md)
 removes terminal branches shorter than a chosen length. Figures
-[28](#fig:fb-skeleton-1) and [29](#fig:fb-skeleton-2) compare the same
+[29](#fig:fb-skeleton-1) and [30](#fig:fb-skeleton-2) compare the same
 window before and after pruning.
 
 ``` r
@@ -1723,7 +1884,8 @@ zoom_plot(fb_skl, main = "Before pruning", frac = fb_frac, center = prune_ctr,
 ![Magnified window of the flatbed skeleton with short spurs along the
 roots.](Rootopia_Overview_vignette_files/figure-html/fb-skeleton-1.png)
 
-Figure 28: The skeleton before pruning.
+Figure 29: Skeleton of the magnified window before pruning; short side
+branches (spurs) run off the main roots.
 
 ``` r
 
@@ -1734,9 +1896,19 @@ zoom_plot(fb_skl_pruned, main = "After pruning", frac = fb_frac,
 ![The same window after pruning, with the spurs
 removed.](Rootopia_Overview_vignette_files/figure-html/fb-skeleton-2.png)
 
-Figure 29: The skeleton after pruning short spurs.
+Figure 30: The same window after pruning, which removes terminal
+branches shorter than 50 pixels (min_length, adjustable).
 
 ### From skeleton to branching structure
+
+Branching structure is shown here for flatbed scans only.
+[`branch_order_map()`](https://jcunow.github.io/Rootopia/reference/branch_order_map.md)
+takes a skeleton and a segmented root image, so the function itself does
+not depend on where the image came from, but the result is clearest
+where a continuous root system, or a continuous fragment of one, is
+visible, as in excavated roots. In a minirhizotron image a root can
+leave the tube surface for a short stretch, which interrupts the path
+along which branch order is counted.
 
 [`branch_order_map()`](https://jcunow.github.io/Rootopia/reference/branch_order_map.md)
 traces the skeleton into segments, the stretches of root between two
@@ -1752,7 +1924,7 @@ default, a root may bend by up to 60 degrees there. Arms that find no
 partner are treated as branches. Where three arms meet, the point is
 always a branch point, and the arm that best continues the parent root,
 judged by straightness and diameter, is taken as the parent. Figure
-[30](#fig:node-gallery-file) shows how this reads a set of synthetic
+[31](#fig:node-gallery-file) shows how this reads a set of synthetic
 examples, each color one root.
 
 ``` r
@@ -1778,7 +1950,10 @@ laterals, a crossing with a lateral at 45 degrees, and three roots
 meeting at one point with a stub on every
 arm.](figures/node_gallery.png)
 
-Figure 30: Ten synthetic nodes as the pipeline reads them.
+Figure 31: Ten synthetic junctions (points where center lines meet or
+cross) as branch_order_map() reads them at default settings. Each hue is
+one root, laterals are darker tones of the root they leave, and dashed
+lines are the input center lines.
 
 Very shallow crossings, below about 20 degrees, cannot be resolved: the
 two center lines share several pixels, and the skeleton shows two
@@ -1810,7 +1985,7 @@ and the order rises only where two segments of equal order meet.
 child, so it measures how deep the hierarchy goes;
 `root_max_order_from_tip` carries that value along a whole root. The
 topological approach, in which the order at the base equals the number
-of tips, is not computed. Figure [31](#fig:orders-file) shows all four
+of tips, is not computed. Figure [32](#fig:orders-file) shows all four
 schemes on one synthetic root system.
 
 ![The same synthetic branching system drawn four times, colored by
@@ -1818,7 +1993,10 @@ order_from_tip, strahler_order, order_from_base and
 root_max_order_from_tip, with the orders each scheme produced printed
 beneath.](figures/synthetic_orders.png)
 
-Figure 31: The four branch order schemes on one synthetic root system.
+Figure 32: One synthetic root system colored by each of the four branch
+order schemes in the table above (order_from_tip, strahler_order,
+order_from_base, root_max_order_from_tip). Color is the order of a
+segment; the orders each scheme assigns are printed beneath.
 
 The result of
 [`branch_order_map()`](https://jcunow.github.io/Rootopia/reference/branch_order_map.md)
@@ -1833,7 +2011,7 @@ fine from coarse roots, and
 [`modal_peaks()`](https://jcunow.github.io/Rootopia/reference/modal_peaks.md)
 finds the modes of the distribution where there is more than one. In the
 example scan the distribution has one peak and a long tail toward coarse
-roots (Figure [32](#fig:flatbed-diameter)).
+roots (Figure [33](#fig:flatbed-diameter)).
 
 ``` r
 
@@ -1855,7 +2033,8 @@ ggplot(data.frame(diameter = diam_vals), aes(x = diameter)) +
 ![Histogram of root diameters across the flatbed
 window.](Rootopia_Overview_vignette_files/figure-html/flatbed-diameter-1.png)
 
-Figure 32: Root diameters across the flatbed window.
+Figure 33: Distribution of root diameters in the flatbed window, one
+value per skeleton pixel.
 
 Where two roots cross and the crossing cannot be resolved, the network
 contains a closed loop that the plant did not grow.
@@ -1894,7 +2073,7 @@ centimeters.
 | `mrd` | cm | mean rooting depth, weighted by root amount |
 | `rootlength.fraction` | fraction | share of the total root length in an interval |
 | Wasserstein distance | cm | difference between two depth distributions |
-| `amplitude`, `offset`, `peakTime` | trait units, slice | sine fit around the tube circumference |
+| `amplitude`, `offset`, `peak_position` | trait units, slice | sine fit around the tube circumference |
 
 #### Per segment, from the branching network
 
@@ -1909,7 +2088,7 @@ centimeters.
 
 Rootopia is mostly geometry and workflow. Much of the numerical work is
 done by other packages, and knowing which one is behind a function tells
-you where to look when a result surprises you.
+you where to look when you want to check a result.
 
 | Package | What Rootopia uses it for | Required? |
 |----|----|----|

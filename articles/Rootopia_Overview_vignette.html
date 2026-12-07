@@ -127,21 +127,41 @@ between tubes, sessions or treatments. For flatbed scans of washed roots it
 measures the usual morphological traits and adds tools for branching
 structure, such as branch order and the separation of true branch points from
 roots that merely cross.</p>
-<p>The rest of this article is a tutorial. Part I follows one minirhizotron tube from stitched frames to
-a depth profile. Part II adds analyses built on that profile. Part III covers
-flatbed scans.</p>
+<p>The rest of this article is a tutorial in three parts. Part I is the standard
+workflow: it follows one minirhizotron tube from stitched frames to a depth
+profile, the endpoint most studies report. Part II holds extensions built on
+that profile; they are optional and used less often than the depth profile.
+Part III covers flatbed scans of washed roots, which are processed differently
+and therefore have a part of their own. A section after Part I,
+“Quality checks and bias”, collects checks on the results of Part I, including a
+test for one-sided root distributions around a tube.</p>
 <div style="page-break-after: always;"></div>
 </div>
 <div class="section level2">
-<h2 id="part-i-from-a-minirhizotron-scan-to-a-depth-profile">Part I: from a minirhizotron scan to a depth profile<a class="anchor" aria-label="anchor" href="#part-i-from-a-minirhizotron-scan-to-a-depth-profile"></a>
+<h2 id="part-i-minirhizotron-depth-profiles">Part I: Minirhizotron depth profiles<a class="anchor" aria-label="anchor" href="#part-i-minirhizotron-depth-profiles"></a>
 </h2>
-<p>This part follows the steps most minirhizotron analyses take, in order: stitch
-the frames, segment the roots, align sessions, build a depth map, divide it into
-depth intervals, measure traits per interval and summarize the profile.</p>
+<p>This part follows the steps most minirhizotron analyses take, in the order of
+Figure <a href="#fig:workflow-chart">1</a>: stitch the frames, segment the roots, align
+sessions, build a depth map, divide it into depth intervals, measure traits per
+interval and summarize the profile.</p>
+<div class="figure">
+<span style="display:block;" id="fig:workflow-chart"></span>
+<img src="Rootopia_Overview_vignette_files/figure-html/workflow-chart-1.png" alt="Flow chart. Seven numbered steps run from stitching frames, segmenting roots, cleaning, aligning sessions, computing the skeleton, building the depth map to forming depth intervals. They lead to six rows of analyses under one heading: three orange rows for the segmented image, the skeleton and a summary over depth, two green rows for the Part II extensions and the Part III branching analysis, and a purple row for quality checks and bias."><p class="caption">
+Figure 1: The standard minirhizotron workflow. Blue boxes are preparation steps in order (step 1 is needed only when a tube is imaged in several frames) and gray boxes can be skipped. The rows below list the analyses: orange rows are the traits of the standard workflow, grouped by the image they are measured on, with the last one summarizing any of those traits over depth; green rows are the extensions of Part II and the branching analysis of Part III; the purple row lists the checks in the section Quality checks and bias.
+</p>
+</div>
 <div class="section level3">
 <h3 id="the-images-and-what-they-are-used-for">The images and what they are used for<a class="anchor" aria-label="anchor" href="#the-images-and-what-they-are-used-for"></a>
 </h3>
-<p>Three kinds of image appear throughout, and each feeds different functions.</p>
+<p>Three kinds of image appear throughout, and each feeds different functions. In
+this article all three come from one scan of one tube: the RGB image is the
+photograph, the segmented root image is what a segmentation model returns for
+that photograph, and the skeleton is derived from the segmented root image.
+<code><a href="../reference/load_flexible_image.html">load_flexible_image()</a></code> reads image files (PNG, JPEG, BMP, and TIFF with the
+suggested <strong>tiff</strong> package) and image objects already in R: <code>terra</code> and
+<code>raster</code> rasters, <code>imager</code> images (<code>cimg</code>), <code>magick</code> images, matrices and
+arrays. It returns the format requested with <code>output_format</code>, a <code>terra</code> raster
+in this article, so the images can come from any source.</p>
 <table class="table">
 <colgroup>
 <col width="33%">
@@ -176,8 +196,9 @@ as tape on the tube. The segmented root image is the one that every
 segmentation model returns. The skeleton comes from some models and can always
 be computed from the segmented root image. The RGB image is available only if
 the setup recorded it.</p>
-<p>The example tube in this article comes with all three, produced by one
-RootDetector run. The bundled images are stored at reduced resolution to keep
+<p>The example tube in this article comes with all three. The segmented root image
+and the skeleton were produced by one run of RootDetector, a trained
+segmentation model for root images (see “Segmenting the roots”). The bundled images are stored at reduced resolution to keep
 the package small, and at that resolution the one-pixel lines of the supplied
 skeleton break into short pieces. The examples therefore use a skeleton
 computed from the segmented root image with <code><a href="../reference/skeletonize_image.html">skeletonize_image()</a></code>.</p>
@@ -313,17 +334,25 @@ before they are compared; on scans with uneven lighting, the options <code>"hann
 <code>"grad"</code> or <code>"center"</code> keep differences in brightness from dominating the match.
 <code>min_overlap</code> and <code>max_overlap</code> limit the range of plausible shifts, which
 helps where the correlation alone is not decisive.</p>
-<p><code>blend</code> decides how the overlapping pixels are combined. <code>"linear"</code> fades one
-frame into the other and suits color scans. <code>"max"</code> keeps the higher value of
-the two frames and suits segmented root images: if fading were used there,
-thin roots misaligned by a pixel would appear twice as faint copies. <code>"min"</code>
-keeps the lower value, and <code>"overlay"</code> lets one frame cover the other.</p>
+<p><code>blend</code> decides how the overlapping pixels are combined, and the choice
+depends on whether roots are the higher or the lower pixel value. <code>"linear"</code>
+(the default) fades one frame into the other and suits color scans. <code>"max"</code>
+keeps the higher value of the two frames. It suits segmented root images, where
+roots are 1 and background is 0, and any image with bright roots on a dark
+background; fading there would turn roots misaligned by a pixel into two faint
+copies. <code>"min"</code> keeps the lower value and is the counterpart for dark roots on
+a bright background, such as an unsegmented scan of washed roots on a white
+tray. <code>"overlay"</code> lets one frame cover the other.</p>
 </div>
 <div class="section level3">
 <h3 id="segmenting-the-roots">Segmenting the roots<a class="anchor" aria-label="anchor" href="#segmenting-the-roots"></a>
 </h3>
-<p>Finding roots in a soil image is done outside this package, by a trained
-segmentation model. Two that are used on minirhizotron images are:</p>
+<p>A segmented root image can come from three sources: a brightness threshold in
+Rootopia, or one of two trained segmentation models that run outside the
+package. All three return the same kind of image, so every step after this one
+is the same. They differ in what they can handle. A threshold needs good
+contrast between roots and background. The models also work on low-contrast
+soil images such as minirhizotron scans. Two models used on such images are:</p>
 <ul>
 <li>
 <strong>RootDetector</strong> (Peters <em>et al.</em> 2023), which returns the segmented root
@@ -333,13 +362,15 @@ every root pixel as decayed, newly produced or unchanged.</li>
 <strong>RootPainter</strong> (Smith <em>et al.</em> 2022), which is trained interactively and
 returns the segmented root image.</li>
 </ul>
-<p>Rootopia reads common image formats (PNG, JPEG, TIFF, BMP) as well as <code>terra</code>
-and <code>raster</code> objects, so the choice of model is free.</p>
+<p>Because Rootopia reads common image formats (see above), the choice of model is
+free.</p>
 <p>For washed roots on a tray of uniform color, a brightness threshold is enough.
 <code><a href="../reference/image_threshold.html">image_threshold()</a></code> separates root from background by brightness, either with
 one cut for the whole image or relative to the local surroundings;
 <code>invert = TRUE</code> handles dark roots on a bright tray. This does not work on soil
-images, where wet soil, old roots and organic debris overlap in brightness.</p>
+images, where wet soil, old roots and organic debris overlap in brightness.
+Like the models, it returns a segmented root image and no skeleton; the next
+sections show how to compute one with <code><a href="../reference/skeletonize_image.html">skeletonize_image()</a></code>.</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Dark roots on a bright tray.</span></span>
 <span><span class="fu"><a href="../reference/image_threshold.html">image_threshold</a></span><span class="op">(</span><span class="va">scan</span>, threshold <span class="op">=</span> <span class="fl">0.4</span>, method <span class="op">=</span> <span class="st">"global"</span>,</span>
@@ -364,7 +395,7 @@ first session, or estimated from tape on the tube with
 tube, <code><a href="../reference/estimate_rotation_shift.html">estimate_rotation_shift()</a></code> measures how far the tube has turned relative to the first, and adding that
 shift to the first session’s center keeps the same band throughout. With
 <code>fixed_rotation = TRUE</code>, every session keeps the same number of rows, which
-makes sessions comparable (Figure <a href="#fig:censor">1</a>).</p>
+makes sessions comparable (Figure <a href="#fig:censor">2</a>).</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># The window has to be centered on the tube's rotational zero, and that is a</span></span>
 <span><span class="co"># per-scan quantity: estimate_rotation_center() locates it from the tape on the</span></span>
@@ -386,7 +417,7 @@ makes sessions comparable (Figure <a href="#fig:censor">1</a>).</p>
 <div class="figure">
 <span style="display:block;" id="fig:censor"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/censor-1.png" alt="The full scan with the retained window outlined in green and the discarded margins shaded red."><p class="caption">
-Figure 1: The retained window; the margins rotation leaves behind are discarded.
+Figure 2: Rows kept for analysis (green outline) and rows cut (red shading). Every session is cropped to the same band of the tube wall around its rotational center (here the image midpoint), so roots near the edges do not appear or vanish between sessions. The band is 900 rows wide (fixed_width, adjustable).
 </p>
 </div>
 <p>This example uses the image midpoint as the center. The rest of Part I
@@ -402,63 +433,8 @@ image by thinning each root from its edges until one line remains. Rootopia
 uses a variant of the Zhang-Suen algorithm (Zhang &amp; Suen 1984); other tools use
 other thinning methods, and further options may be added to Rootopia later.</p>
 <p>Different methods produce slightly different center lines, mostly at corners,
-junctions and the ends of short branches. To see how much this matters, one
-full-resolution scan of the example tube (300 dpi, upper half of the tube) was
-measured with three programs. The table lists total root length and mean
-diameter.</p>
-<table class="table">
-<colgroup>
-<col width="29%">
-<col width="29%">
-<col width="20%">
-<col width="20%">
-</colgroup>
-<thead><tr class="header">
-<th>Skeleton</th>
-<th>Length estimate</th>
-<th>Root length (cm)</th>
-<th>Mean diameter (mm)</th>
-</tr></thead>
-<tbody>
-<tr class="odd">
-<td>RootDetector</td>
-<td>RootDetector</td>
-<td>3213</td>
-<td>–</td>
-</tr>
-<tr class="even">
-<td>RootDetector</td>
-<td>Rootopia (Kimura)</td>
-<td>3550</td>
-<td>–</td>
-</tr>
-<tr class="odd">
-<td>Rootopia</td>
-<td>Rootopia (Kimura)</td>
-<td>3505</td>
-<td>0.221</td>
-</tr>
-<tr class="even">
-<td>RhizoVision Explorer</td>
-<td>RhizoVision Explorer</td>
-<td>3770</td>
-<td>0.223</td>
-</tr>
-</tbody>
-</table>
-<p>The skeletons themselves differ little: measured the same way, the RootDetector
-and Rootopia skeletons give root lengths about 1 % apart. Most of the spread
-between programs comes from how each estimates length from a skeleton, and
-mean diameter agrees closely. Lengths from different programs are therefore
-best not mixed in one analysis; within one program and one skeleton method,
-they are consistent.</p>
-<p>Figure <a href="#fig:skeleton-compare-file">2</a> shows a magnified window of that scan.</p>
-<div class="figure">
-<span style="display:block;" id="fig:skeleton-compare-file"></span>
-<img src="figures/skeleton_compare.png" alt="A magnified window of the full-resolution scan with the segmented roots in light gray and skeleton pixels colored by whether they occur only in the RootDetector skeleton, only in the Rootopia skeleton, or in both." width="100%"><p class="caption">
-Figure 2: The skeleton returned by RootDetector and the one computed by Rootopia on the full-resolution scan, drawn over the segmented root image (light gray), magnified.
-</p>
-</div>
+junctions and the ends of short branches. The section “Quality checks and bias”
+measures how much this changes root length.</p>
 </div>
 <div class="section level3">
 <h3 id="root-length-and-diameter">Root length and diameter<a class="anchor" aria-label="anchor" href="#root-length-and-diameter"></a>
@@ -498,13 +474,13 @@ gives the diameter.</p>
 <div class="figure">
 <span style="display:block;" id="fig:diameter-1"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/diameter-1.png" alt="Local root thickness across the whole scan, with the magnified region outlined."><p class="caption">
-Figure 3: Distance from each root pixel to the nearest non-root pixel.
+Figure 3: Distance from each root pixel to the nearest non-root pixel, in pixels: large in the middle of thick roots, small in thin ones. The outlined region is magnified in the next figure.
 </p>
 </div>
 <div class="figure">
 <span style="display:block;" id="fig:diameter-2"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/diameter-2.png" alt="The same thickness map magnified to native resolution."><p class="caption">
-Figure 4: The same distance map, magnified.
+Figure 4: Magnified region of the distance map above, at native resolution.
 </p>
 </div>
 </div>
@@ -560,7 +536,7 @@ depth differences around the tube, dominate.</p>
 <div class="figure">
 <span style="display:block;" id="fig:angle-maps"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/angle-maps-1.png" alt="Three depth maps of the same tube at insertion angles of 15, 45 and 75 degrees from vertical, on a shared color scale. The curvature banding across the rows grows with the angle while the left-to-right depth gradient shrinks."><p class="caption">
-Figure 5: The same tube at insertion angles of 15, 45 and 75 degrees.
+Figure 5: Depth maps of one 7 cm tube installed at 15, 45 and 75 degrees from vertical. Color is depth below the soil surface in centimeters, on one scale for all three. The horizontal axis runs along the tube and the vertical axis around its circumference.
 </p>
 </div>
 <div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
@@ -594,7 +570,7 @@ diameter adds going around it. The two are equal at 45 degrees.</p>
 <div class="figure">
 <span style="display:block;" id="fig:angle-terms"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/angle-terms-1.png" alt="The two depth terms plotted against insertion angle: depth along 7 cm of tube falls from 7 cm to 0 while depth around a 7 cm tube rises from 0 to 7 cm, crossing at 45 degrees."><p class="caption">
-Figure 6: Depth covered by 7 cm of a 7 cm tube, along its length and around it, against insertion angle.
+Figure 6: Depth gained along 7 cm of tube length (blue) and depth gained going around a 7 cm tube diameter (orange), against insertion angle from vertical. The two are equal at 45 degrees (dotted line).
 </p>
 </div>
 <div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
@@ -635,7 +611,7 @@ pixel (Figure <a href="#fig:depthmap">7</a>).</p>
 <div class="figure">
 <span style="display:block;" id="fig:depthmap"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/depthmap-1.png" alt="Depth map in centimeters, shading from shallow at one end of the tube to deep at the other."><p class="caption">
-Figure 7: Depth map of the example tube in centimeters; the soil surface is at the left.
+Figure 7: Depth below the soil surface (cm) of every pixel of the example tube, for a 7 cm tube inserted at 45 degrees from vertical. The soil surface is at the left.
 </p>
 </div>
 </div>
@@ -646,7 +622,8 @@ Figure 7: Depth map of the example tube in centimeters; the soil surface is at t
 depth intervals. Pooling roots over a few centimeters gives a stable value,
 while very thin slices, a millimeter or so, would mostly reflect where single
 roots happen to cross. <code><a href="../reference/binning.html">binning()</a></code> groups the depth map into intervals of a
-chosen width, here 5 cm. With <code>round_option = "floor"</code>, each interval is
+chosen width, here 5 cm; these intervals are also called bins, after the
+function name. With <code>round_option = "floor"</code>, each interval is
 labeled by its shallow edge, so the interval labeled 5 holds depths from 5 to
 10 cm.</p>
 <div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
@@ -660,7 +637,7 @@ labeled by its shallow edge, so the interval labeled 5 holds depths from 5 to
 <div class="figure">
 <span style="display:block;" id="fig:bins"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/bins-1.png" alt="The depth map reduced to discrete depth bins, drawn as bands of constant color."><p class="caption">
-Figure 8: The depth map reduced to bins.
+Figure 8: The depth map grouped into 5 cm depth intervals (bins; width set by nn, adjustable). Each color is one interval, labeled by its shallow edge in cm.
 </p>
 </div>
 </div>
@@ -761,7 +738,7 @@ with very different root amounts compare by the shape of the profile alone.</p>
 <div class="figure">
 <span style="display:block;" id="fig:profile-plots-1"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/profile-plots-1.png" alt="Root length density per depth bin, drawn as horizontal bars down the profile."><p class="caption">
-Figure 9: Root length density per depth bin.
+Figure 9: Root length density (cm of root per square centimeter of tube wall) in each 5 cm depth interval of the example tube; depth increases downward.
 </p>
 </div>
 <div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
@@ -786,7 +763,7 @@ Figure 9: Root length density per depth bin.
 <div class="figure">
 <span style="display:block;" id="fig:profile-plots-2"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/profile-plots-2.png" alt="Cumulative root accumulation against depth."><p class="caption">
-Figure 10: Cumulative root accumulation with depth.
+Figure 10: Cumulative share of all root pixels from the surface down to each depth; the curve ends at 1.
 </p>
 </div>
 </div>
@@ -1017,7 +994,7 @@ depth intervals (Depth bins), and the root length density profile they produce
 <div class="figure">
 <span style="display:block;" id="fig:overview-panels-file"></span>
 <img src="figures/overview_panels.png" alt="Six panels of one minirhizotron scan: the RGB scan, the segmented root area, the skeleton, local root thickness, the binned depth map, and the root length density profile against depth." width="100%"><p class="caption">
-Figure 11: The minirhizotron workflow in six panels.
+Figure 11: One tube at each step of the workflow, depth running down the page. Scan: the RGB photograph. Segmentation: root pixels in blue. Skeleton: one-pixel center lines (orange) over root (blue). Diameter: root diameter in mm, thin roots yellow and thick roots purple. Depth bins: depth intervals of 5 cm (nn, adjustable), one color each, with roots in black. Profile: root length density per depth interval. Red boxes mark the window magnified in each inset.
 </p>
 </div>
 <div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
@@ -1046,25 +1023,246 @@ be switched on as needed.</p>
 </div>
 </div>
 <div class="section level2">
-<h2 id="part-ii-further-analyses-for-minirhizotron-tubes">Part II: further analyses for minirhizotron tubes<a class="anchor" aria-label="anchor" href="#part-ii-further-analyses-for-minirhizotron-tubes"></a>
+<h2 id="quality-checks-and-bias">Quality checks and bias<a class="anchor" aria-label="anchor" href="#quality-checks-and-bias"></a>
 </h2>
-<p>The analyses in this part go beyond the standard depth profile. They use the
-same images and depth map, but describe the direction in which roots grow,
-whether roots are distributed evenly around the tube, how whole depth
-distributions differ, how roots change between sessions, and the color and
-texture of the soil.</p>
+<p>Most functions return a number for any input of the right type, so a wrong
+image or a poor segmentation gives a wrong value without an error. This section
+collects checks and a test for bias to run on the results of Part I. The check
+for the branching network comes at the end of Part III.</p>
+<div class="section level3">
+<h3 id="skeleton-and-length-estimates">Skeleton and length estimates<a class="anchor" aria-label="anchor" href="#skeleton-and-length-estimates"></a>
+</h3>
+<p>Skeleton methods produce slightly different center lines, mostly at corners,
+junctions and the ends of short branches. To see how much this matters, one
+full-resolution scan of the example tube (300 dpi, upper half of the tube) was
+measured with three programs. The table lists total root length and mean
+diameter.</p>
+<table class="table">
+<colgroup>
+<col width="29%">
+<col width="29%">
+<col width="20%">
+<col width="20%">
+</colgroup>
+<thead><tr class="header">
+<th>Skeleton</th>
+<th>Length estimate</th>
+<th>Root length (cm)</th>
+<th>Mean diameter (mm)</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>RootDetector</td>
+<td>RootDetector</td>
+<td>3213</td>
+<td>–</td>
+</tr>
+<tr class="even">
+<td>RootDetector</td>
+<td>Rootopia (Kimura)</td>
+<td>3550</td>
+<td>–</td>
+</tr>
+<tr class="odd">
+<td>Rootopia</td>
+<td>Rootopia (Kimura)</td>
+<td>3505</td>
+<td>0.221</td>
+</tr>
+<tr class="even">
+<td>RhizoVision Explorer</td>
+<td>RhizoVision Explorer</td>
+<td>3770</td>
+<td>0.223</td>
+</tr>
+</tbody>
+</table>
+<p>The skeletons themselves differ little: measured the same way, the RootDetector
+and Rootopia skeletons give root lengths about 1 % apart. Most of the spread
+between programs comes from how each estimates length from a skeleton, and
+mean diameter agrees closely. Lengths from different programs are therefore
+best not mixed in one analysis; within one program and one skeleton method,
+they are consistent.</p>
+<p>Figure <a href="#fig:skeleton-compare-file">12</a> shows a magnified window of that scan.</p>
+<div class="figure">
+<span style="display:block;" id="fig:skeleton-compare-file"></span>
+<img src="figures/skeleton_compare.png" alt="A magnified window of the full-resolution scan with the segmented roots in light gray and skeleton pixels colored by whether they occur only in the RootDetector skeleton, only in the Rootopia skeleton, or in both." width="100%"><p class="caption">
+Figure 12: Two skeletons of the same roots in a magnified window of the full-resolution scan: the one supplied by RootDetector (the segmentation model that produced this scan’s segmentation) and the one computed by Rootopia. Light gray is segmented root. Black pixels are in both skeletons, orange pixels only in the RootDetector skeleton and blue pixels only in the Rootopia skeleton. The two nearly coincide; the few pixels that differ are mostly at line ends. Axes are pixel coordinates.
+</p>
+</div>
+</div>
+<div class="section level3">
+<h3 id="specks-and-holes">Specks and holes<a class="anchor" aria-label="anchor" href="#specks-and-holes"></a>
+</h3>
+<p><code><a href="../reference/report_image_components.html">report_image_components()</a></code> summarizes the sizes of the specks and holes in a
+segmented image, which helps in choosing the limits of <code><a href="../reference/clean_image.html">clean_image()</a></code>.</p>
+</div>
+<div class="section level3">
+<h3 id="roots-around-the-tube-circumference">Roots around the tube circumference<a class="anchor" aria-label="anchor" href="#roots-around-the-tube-circumference"></a>
+</h3>
+<p>In a tube, roots are not always spread evenly around the circumference. More
+roots may grow along the upper or the lower side, for example because of
+gravitropism or the insertion angle. Testing for such a pattern takes two
+steps: dividing the image into bands around the circumference, and testing
+whether a trait varies systematically between them.</p>
+<p><code><a href="../reference/slice_rotation.html">slice_rotation()</a></code> divides the image into a chosen number of bands of rows,
+each a slice of the circumference, here 48. Root length density is then
+measured in every slice (Figure <a href="#fig:slices">13</a>). Anything else that blocks the view, such as tape on
+the tube, also creates a one-sided pattern, so such areas should be cropped
+away first.</p>
+<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="co"># Trim the shallowest quarter of the depth axis (columns), where the tape and</span></span>
+<span><span class="co"># the noisiest soil sit. The rotation axis is left whole, since that is what the</span></span>
+<span><span class="co"># slices below are cut along.</span></span>
+<span><span class="va">e</span> <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/ext.html" class="external-link">ext</a></span><span class="op">(</span><span class="va">root_layer</span><span class="op">)</span></span>
+<span><span class="va">rot_layer</span> <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/crop.html" class="external-link">crop</a></span><span class="op">(</span><span class="va">root_layer</span>,</span>
+<span>                         <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/ext.html" class="external-link">ext</a></span><span class="op">(</span><span class="va">e</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span> <span class="op">+</span> <span class="va">e</span><span class="op">[</span><span class="fl">2</span><span class="op">]</span> <span class="op">/</span> <span class="fl">4</span>, <span class="va">e</span><span class="op">[</span><span class="fl">2</span><span class="op">]</span>, <span class="va">e</span><span class="op">[</span><span class="fl">3</span><span class="op">]</span>, <span class="va">e</span><span class="op">[</span><span class="fl">4</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># create circumferential zones</span></span>
+<span><span class="va">n_slices</span> <span class="op">&lt;-</span> <span class="fl">48</span></span>
+<span><span class="va">slices</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/slice_rotation.html">slice_rotation</a></span><span class="op">(</span><span class="va">rot_layer</span>, <span class="va">n_slices</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/plot.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">rot_layer</span>, maxcell <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># Every fourth slice boundary, so the bands stay legible: each pair of</span></span>
+<span><span class="co"># adjacent red lines bounds four of the zones the trait below is measured in.</span></span>
+<span><span class="va">re</span>    <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/ext.html" class="external-link">ext</a></span><span class="op">(</span><span class="va">rot_layer</span><span class="op">)</span></span>
+<span><span class="va">edges</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="va">re</span><span class="op">[</span><span class="fl">3</span><span class="op">]</span>, <span class="va">re</span><span class="op">[</span><span class="fl">4</span><span class="op">]</span>, length.out <span class="op">=</span> <span class="va">n_slices</span> <span class="op">+</span> <span class="fl">1</span><span class="op">)</span></span>
+<span><span class="fu">graphics</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/graphics/abline.html" class="external-link">abline</a></span><span class="op">(</span>h <span class="op">=</span> <span class="va">edges</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">edges</span><span class="op">)</span>, by <span class="op">=</span> <span class="fl">4</span><span class="op">)</span><span class="op">]</span>,</span>
+<span>                 col <span class="op">=</span> <span class="st">"red"</span>, lwd <span class="op">=</span> <span class="fl">1</span>, lty <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span></code></pre></div>
+<div class="figure">
+<span style="display:block;" id="fig:slices"></span>
+<img src="Rootopia_Overview_vignette_files/figure-html/slices-1.png" alt="Segmented scan cropped to the circumferential slices used below."><p class="caption">
+Figure 13: The segmented scan cut into 48 slices around the circumference (n_slices, adjustable). Red dashed lines mark every fourth slice boundary, so each pair of lines encloses four slices.
+</p>
+</div>
+<div class="sourceCode" id="cb23"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span></span>
+<span><span class="co"># tallies from the segmented root image: roots = 1, soil/background = 0</span></span>
+<span><span class="va">n_root</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">s</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="va">v</span> <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/values.html" class="external-link">values</a></span><span class="op">(</span><span class="va">s</span>, mat <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span>; <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="va">v</span> <span class="op">&gt;</span> <span class="fl">0</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="op">}</span></span>
+<span><span class="va">n_soil</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">s</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="va">v</span> <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/values.html" class="external-link">values</a></span><span class="op">(</span><span class="va">s</span>, mat <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span>; <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="va">v</span> <span class="op">==</span> <span class="fl">0</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="op">}</span></span>
+<span></span>
+<span><span class="va">slice_traits</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
+<span>  slice   <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="va">n_slices</span><span class="op">)</span>,</span>
+<span>  rootlen <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">sapply</a></span><span class="op">(</span><span class="va">slices</span>, <span class="va">root_length</span>, unit <span class="op">=</span> <span class="st">"cm"</span>, dpi <span class="op">=</span> <span class="va">dpi</span>,</span>
+<span>                   show_messages <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span>,  <span class="co"># cm</span></span>
+<span>  rootpx  <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">sapply</a></span><span class="op">(</span><span class="va">slices</span>, <span class="va">n_root</span><span class="op">)</span>,</span>
+<span>  soilpx  <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">sapply</a></span><span class="op">(</span><span class="va">slices</span>, <span class="va">n_soil</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># root length per observed area (root + soil pixels)</span></span>
+<span><span class="va">slice_traits</span><span class="op">$</span><span class="va">rld</span> <span class="op">&lt;-</span> <span class="va">slice_traits</span><span class="op">$</span><span class="va">rootlen</span> <span class="op">/</span></span>
+<span>                    <span class="op">(</span><span class="op">(</span><span class="va">slice_traits</span><span class="op">$</span><span class="va">rootpx</span> <span class="op">+</span> <span class="va">slice_traits</span><span class="op">$</span><span class="va">soilpx</span><span class="op">)</span> <span class="op">*</span></span>
+<span>                       <span class="op">(</span><span class="fl">2.54</span> <span class="op">/</span> <span class="va">dpi</span><span class="op">)</span><span class="op">^</span><span class="fl">2</span><span class="op">)</span></span></code></pre></div>
+<p><code><a href="../reference/rhythmicity.html">rhythmicity()</a></code> then fits a sine wave to the trait along the slices and tests
+whether its amplitude differs from zero. The period of the sine, the length of
+one full cycle, is set to the number of slices, so one cycle is one full turn
+of the tube. The fit returns three quantities: the mean level around the tube
+(<code>offset</code>), half the difference between the highest and lowest point
+(<code>amplitude</code>), and the slice at which the curve peaks (<code>peak_position</code>), shown in
+Figure <a href="#fig:rhythm-plots-1">14</a> and as a cross-section of the tube in Figure
+<a href="#fig:rhythm-plots-2">15</a>. The test
+follows the likelihood-based rhythmicity tests of Ding <em>et al.</em> (2021).</p>
+<div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">res</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/rhythmicity.html">rhythmicity</a></span><span class="op">(</span></span>
+<span>  x          <span class="op">=</span> <span class="va">slice_traits</span><span class="op">$</span><span class="va">slice</span>,</span>
+<span>  y          <span class="op">=</span> <span class="va">slice_traits</span><span class="op">$</span><span class="va">rld</span>,</span>
+<span>  fix_period <span class="op">=</span> <span class="va">n_slices</span>,</span>
+<span>  method     <span class="op">=</span> <span class="st">"F"</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"Mean %.4f | Amplitude %.4f | Phase %.2f | R2 %.3f | p %.4f\n"</span>,</span>
+<span>            <span class="va">res</span><span class="op">$</span><span class="va">offset</span>, <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span>, <span class="va">res</span><span class="op">$</span><span class="va">phase</span>, <span class="va">res</span><span class="op">$</span><span class="va">R2</span>, <span class="va">res</span><span class="op">$</span><span class="va">p_value</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Mean 6.0539 | Amplitude 2.4897 | Phase 39.79 | R2 0.669 | p 0.0000</span></span></code></pre></div>
+<div class="sourceCode" id="cb25"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="co"># Smooth fitted sine over the slice index</span></span>
+<span><span class="va">fit_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>slice <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">1</span>, <span class="va">n_slices</span>, length.out <span class="op">=</span> <span class="fl">200</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">fit_df</span><span class="op">$</span><span class="va">rld</span> <span class="op">&lt;-</span> <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span> <span class="op">*</span></span>
+<span>              <span class="fu"><a href="https://rdrr.io/r/base/Trig.html" class="external-link">sin</a></span><span class="op">(</span><span class="fl">2</span> <span class="op">*</span> <span class="va">pi</span> <span class="op">/</span> <span class="va">n_slices</span> <span class="op">*</span> <span class="op">(</span><span class="va">fit_df</span><span class="op">$</span><span class="va">slice</span> <span class="op">+</span> <span class="va">res</span><span class="op">$</span><span class="va">phase</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
+<span>              <span class="va">res</span><span class="op">$</span><span class="va">offset</span></span>
+<span></span>
+<span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggplot.html" class="external-link">ggplot</a></span><span class="op">(</span><span class="va">slice_traits</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span><span class="va">slice</span>, <span class="va">rld</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_point.html" class="external-link">geom_point</a></span><span class="op">(</span>color <span class="op">=</span> <span class="st">"gray50"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_path.html" class="external-link">geom_line</a></span><span class="op">(</span>data <span class="op">=</span> <span class="va">fit_df</span>, color <span class="op">=</span> <span class="st">"coral"</span>, linewidth <span class="op">=</span> <span class="fl">1</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_abline.html" class="external-link">geom_hline</a></span><span class="op">(</span>yintercept <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span>, color <span class="op">=</span> <span class="st">"gray40"</span>, linetype <span class="op">=</span> <span class="fl">3</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"text"</span>, x <span class="op">=</span> <span class="fl">1</span>, y <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span>, hjust <span class="op">=</span> <span class="fl">0</span>, vjust <span class="op">=</span> <span class="op">-</span><span class="fl">0.5</span>,</span>
+<span>           size <span class="op">=</span> <span class="fl">3</span>, color <span class="op">=</span> <span class="st">"gray30"</span>, label <span class="op">=</span> <span class="st">"offset (mean around the tube)"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"segment"</span>, x <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">peak_position</span>, xend <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">peak_position</span>,</span>
+<span>           y <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span>, yend <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span> <span class="op">+</span> <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span>,</span>
+<span>           linetype <span class="op">=</span> <span class="fl">2</span>, color <span class="op">=</span> <span class="st">"firebrick3"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"text"</span>, x <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">peak_position</span>, y <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span> <span class="op">+</span> <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span>,</span>
+<span>           hjust <span class="op">=</span> <span class="op">-</span><span class="fl">0.08</span>, vjust <span class="op">=</span> <span class="fl">0.5</span>, size <span class="op">=</span> <span class="fl">3</span>, color <span class="op">=</span> <span class="st">"firebrick3"</span>,</span>
+<span>           label <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"peak at slice %.1f"</span>, <span class="va">res</span><span class="op">$</span><span class="va">peak_position</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"text"</span>, x <span class="op">=</span> <span class="cn">Inf</span>, y <span class="op">=</span> <span class="cn">Inf</span>, hjust <span class="op">=</span> <span class="fl">1.05</span>, vjust <span class="op">=</span> <span class="fl">1.5</span>,</span>
+<span>           label <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"A = %.4f, R2 = %.3f, p = %.4f"</span>,</span>
+<span>                           <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span>, <span class="va">res</span><span class="op">$</span><span class="va">R2</span>, <span class="va">res</span><span class="op">$</span><span class="va">p_value</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggtheme.html" class="external-link">theme_minimal</a></span><span class="op">(</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">labs</a></span><span class="op">(</span>x <span class="op">=</span> <span class="st">"Circumferential slice (1 = top row of the image)"</span>,</span>
+<span>       y <span class="op">=</span> <span class="st">"Root Length Density (cm / cm2)"</span>,</span>
+<span>       title <span class="op">=</span> <span class="st">"Root distribution around tube circumference"</span><span class="op">)</span></span></code></pre></div>
+<div class="figure">
+<span style="display:block;" id="fig:rhythm-plots-1"></span>
+<img src="Rootopia_Overview_vignette_files/figure-html/rhythm-plots-1.png" alt="Root length density against position around the tube circumference, with the fitted sine curve."><p class="caption">
+Figure 14: Root length density in each circumferential slice (dots) with the fitted sine wave (orange). The dotted line is the mean around the tube (offset) and the dashed line marks the fitted peak (peak_position).
+</p>
+</div>
+<div class="sourceCode" id="cb26"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span></span>
+<span><span class="co"># cross section view</span></span>
+<span><span class="va">inner</span> <span class="op">&lt;-</span> <span class="fl">6</span></span>
+<span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggplot.html" class="external-link">ggplot</a></span><span class="op">(</span><span class="va">slice_traits</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span><span class="va">slice</span>, <span class="va">rld</span> <span class="op">+</span> <span class="va">inner</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_bar.html" class="external-link">geom_col</a></span><span class="op">(</span>fill <span class="op">=</span> <span class="st">"steelblue"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="co"># In polar coordinates a vertical line is a radius, so this marks the fitted</span></span>
+<span>  <span class="co"># peak.</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_abline.html" class="external-link">geom_vline</a></span><span class="op">(</span>xintercept <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">peak_position</span>, color <span class="op">=</span> <span class="st">"firebrick3"</span>,</span>
+<span>             linetype <span class="op">=</span> <span class="fl">2</span>, linewidth <span class="op">=</span> <span class="fl">0.8</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/coord_radial.html" class="external-link">coord_polar</a></span><span class="op">(</span>start <span class="op">=</span> <span class="va">pi</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">xlab</a></span><span class="op">(</span><span class="st">""</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">ylab</a></span><span class="op">(</span><span class="st">""</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">ggtitle</a></span><span class="op">(</span><span class="st">"Circumferential Root Length Distribution"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggtheme.html" class="external-link">theme_light</a></span><span class="op">(</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/theme.html" class="external-link">theme</a></span><span class="op">(</span>axis.text <span class="op">=</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/element.html" class="external-link">element_blank</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"rect"</span>, xmin <span class="op">=</span> <span class="op">-</span><span class="cn">Inf</span>, xmax <span class="op">=</span> <span class="cn">Inf</span>, ymin <span class="op">=</span> <span class="fl">0</span>, ymax <span class="op">=</span> <span class="va">inner</span>,</span>
+<span>           fill <span class="op">=</span> <span class="st">"white"</span>, color <span class="op">=</span> <span class="cn">NA</span><span class="op">)</span></span></code></pre></div>
+<div class="figure">
+<span style="display:block;" id="fig:rhythm-plots-2"></span>
+<img src="Rootopia_Overview_vignette_files/figure-html/rhythm-plots-2.png" alt="The same distribution drawn on polar axes as a cross-section through the tube."><p class="caption">
+Figure 15: The same slice values as a cross-section of the tube. Each bar is one slice and its length is root length density; the white disk is the tube interior and the red line marks the fitted peak.
+</p>
+</div>
+<p>A significant amplitude means more roots on one side of the tube. If the
+pattern is clearly an upper-side or lower-side effect, the position of the
+peak can also locate the rotational center of the tube: <code>peak_position</code> divided by
+the number of slices gives its position as a fraction of the image height,
+counted from the top row. This works only with a positive amplitude; a negative
+one means the fitted peak is in fact the low point.</p>
+<div style="page-break-after: always;"></div>
+</div>
+</div>
+<div class="section level2">
+<h2 id="part-ii-extensions-for-minirhizotron-tubes">Part II: Extensions for minirhizotron tubes<a class="anchor" aria-label="anchor" href="#part-ii-extensions-for-minirhizotron-tubes"></a>
+</h2>
+<p>The analyses in this part are extensions of the standard workflow in Part I.
+They are optional and used less often than the depth profile, and
+each can be read on its own. They use the same images and depth map, but
+describe the direction in which roots grow,
+how whole depth distributions differ, how roots change between sessions, and the
+color and texture of the soil.</p>
 <div class="section level3">
 <h3 id="growth-direction-and-downward-growth">Growth direction and downward growth<a class="anchor" aria-label="anchor" href="#growth-direction-and-downward-growth"></a>
 </h3>
 <p>Roots grow in a direction, and in a minirhizotron that direction says whether
 they are heading deeper or spreading sideways along the tube wall. Rootopia
-assigns each skeleton pixel one of eight directions, at 45-degree steps,
-pointing to the neighboring pixel the root continues toward. Figure
-<a href="#fig:angle-panels">12</a> shows
+assigns each skeleton pixel one of eight directions (called D8), at 45-degree
+steps, pointing to the neighboring pixel the root continues toward. Figure
+<a href="#fig:angle-panels">16</a> shows
 these directions for part of the example tube: 0 degrees points up the image,
 180 degrees straight down the depth axis, and 90 and 270 degrees around the
 tube.</p>
-<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb27"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">dd_all</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/deep_drive.html">deep_drive</a></span><span class="op">(</span>DepthMap <span class="op">=</span> <span class="va">depth_map</span>, RootMap <span class="op">=</span> <span class="va">skl</span>, return <span class="op">=</span> <span class="st">"all"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># deep_drive() returns its map already transposed and flipped: turned the same</span></span>
@@ -1158,10 +1356,10 @@ tube.</p>
 <div class="figure">
 <span style="display:block;" id="fig:angle-panels"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/angle-panels-1.png" alt="The D8 direction class of every skeleton pixel over the black root field, for the shallow part of the tube with its topmost rows cropped away. One window is outlined and magnified as an inset, and a color wheel gives the directions that occur." width="72%"><p class="caption">
-Figure 12: Growth direction of each skeleton pixel in the shallow part of the example tube.
+Figure 16: Growth direction of each skeleton pixel, in the shallow part of the example tube. Color is one of eight 45-degree direction classes (D8), read from the wheel: 0 degrees is up the image, 180 degrees is straight down the depth axis, and 90 and 270 degrees run around the tube. Only directions that occur are on the wheel. The outlined window is magnified in the inset.
 </p>
 </div>
-<div class="sourceCode" id="cb23"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb28"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">graphics</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/graphics/par.html" class="external-link">par</a></span><span class="op">(</span><span class="va">op</span><span class="op">)</span></span></code></pre></div>
 <p>Knowing the growth direction and the depth map together shows how eagerly
 roots grow downward when they meet an obstacle such as a tube wall or a
@@ -1171,7 +1369,7 @@ pixels that follow it, between 0 and 1. The comparison counts only exact
 agreement between the eight directions: a root growing slightly off the
 steepest direction counts the same as one growing sideways. For the example
 tube:</p>
-<div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb29"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">dd</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/deep_drive.html">deep_drive</a></span><span class="op">(</span>DepthMap <span class="op">=</span> <span class="va">depth_map</span>, RootMap <span class="op">=</span> <span class="va">skl</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"deep_drive: %.3f of root pixels head the deepest way\n"</span>, <span class="va">dd</span><span class="op">)</span><span class="op">)</span></span>
@@ -1181,149 +1379,6 @@ minirhizotrons and rhizotrons but not to flatbed scans. Both can also be
 computed per depth interval.</p>
 </div>
 <div class="section level3">
-<h3 id="roots-around-the-tube-circumference">Roots around the tube circumference<a class="anchor" aria-label="anchor" href="#roots-around-the-tube-circumference"></a>
-</h3>
-<p>In a tube, roots are not always spread evenly around the circumference. More
-roots may grow along the upper or the lower side, for example because of
-gravitropism or the insertion angle. Testing for such a pattern takes two
-steps: dividing the image into bands around the circumference, and testing
-whether a trait varies systematically between them.</p>
-<p><code><a href="../reference/slice_rotation.html">slice_rotation()</a></code> divides the image into a chosen number of bands of rows,
-each a slice of the circumference, here 48. Root length density is then
-measured in every slice (Figure <a href="#fig:slices">13</a>). Anything else that blocks the view, such as tape on
-the tube, also creates a one-sided pattern, so such areas should be cropped
-away first.</p>
-<div class="sourceCode" id="cb25"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="co"># Trim the shallowest quarter of the depth axis (columns), where the tape and</span></span>
-<span><span class="co"># the noisiest soil sit. The rotation axis is left whole, since that is what the</span></span>
-<span><span class="co"># slices below are cut along.</span></span>
-<span><span class="va">e</span> <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/ext.html" class="external-link">ext</a></span><span class="op">(</span><span class="va">root_layer</span><span class="op">)</span></span>
-<span><span class="va">rot_layer</span> <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/crop.html" class="external-link">crop</a></span><span class="op">(</span><span class="va">root_layer</span>,</span>
-<span>                         <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/ext.html" class="external-link">ext</a></span><span class="op">(</span><span class="va">e</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span> <span class="op">+</span> <span class="va">e</span><span class="op">[</span><span class="fl">2</span><span class="op">]</span> <span class="op">/</span> <span class="fl">4</span>, <span class="va">e</span><span class="op">[</span><span class="fl">2</span><span class="op">]</span>, <span class="va">e</span><span class="op">[</span><span class="fl">3</span><span class="op">]</span>, <span class="va">e</span><span class="op">[</span><span class="fl">4</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span>
-<span></span>
-<span><span class="co"># create circumferential zones</span></span>
-<span><span class="va">n_slices</span> <span class="op">&lt;-</span> <span class="fl">48</span></span>
-<span><span class="va">slices</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/slice_rotation.html">slice_rotation</a></span><span class="op">(</span><span class="va">rot_layer</span>, <span class="va">n_slices</span><span class="op">)</span></span>
-<span></span>
-<span><span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/plot.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">rot_layer</span>, maxcell <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
-<span></span>
-<span><span class="co"># Every fourth slice boundary, so the bands stay legible: each pair of</span></span>
-<span><span class="co"># adjacent red lines bounds four of the zones the trait below is measured in.</span></span>
-<span><span class="va">re</span>    <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/ext.html" class="external-link">ext</a></span><span class="op">(</span><span class="va">rot_layer</span><span class="op">)</span></span>
-<span><span class="va">edges</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="va">re</span><span class="op">[</span><span class="fl">3</span><span class="op">]</span>, <span class="va">re</span><span class="op">[</span><span class="fl">4</span><span class="op">]</span>, length.out <span class="op">=</span> <span class="va">n_slices</span> <span class="op">+</span> <span class="fl">1</span><span class="op">)</span></span>
-<span><span class="fu">graphics</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/graphics/abline.html" class="external-link">abline</a></span><span class="op">(</span>h <span class="op">=</span> <span class="va">edges</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">edges</span><span class="op">)</span>, by <span class="op">=</span> <span class="fl">4</span><span class="op">)</span><span class="op">]</span>,</span>
-<span>                 col <span class="op">=</span> <span class="st">"red"</span>, lwd <span class="op">=</span> <span class="fl">1</span>, lty <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span></code></pre></div>
-<div class="figure">
-<span style="display:block;" id="fig:slices"></span>
-<img src="Rootopia_Overview_vignette_files/figure-html/slices-1.png" alt="Segmented scan cropped to the circumferential slices used below."><p class="caption">
-Figure 13: The circumferential slices used below.
-</p>
-</div>
-<div class="sourceCode" id="cb26"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span></span>
-<span><span class="co"># tallies from the segmented root image: roots = 1, soil/background = 0</span></span>
-<span><span class="va">n_root</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">s</span><span class="op">)</span> <span class="op">{</span></span>
-<span>  <span class="va">v</span> <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/values.html" class="external-link">values</a></span><span class="op">(</span><span class="va">s</span>, mat <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span>; <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="va">v</span> <span class="op">&gt;</span> <span class="fl">0</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
-<span><span class="op">}</span></span>
-<span><span class="va">n_soil</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">s</span><span class="op">)</span> <span class="op">{</span></span>
-<span>  <span class="va">v</span> <span class="op">&lt;-</span> <span class="fu">terra</span><span class="fu">::</span><span class="fu"><a href="https://rspatial.github.io/terra/reference/values.html" class="external-link">values</a></span><span class="op">(</span><span class="va">s</span>, mat <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span>; <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="va">v</span> <span class="op">==</span> <span class="fl">0</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
-<span><span class="op">}</span></span>
-<span></span>
-<span><span class="va">slice_traits</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
-<span>  slice   <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="va">n_slices</span><span class="op">)</span>,</span>
-<span>  rootlen <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">sapply</a></span><span class="op">(</span><span class="va">slices</span>, <span class="va">root_length</span>, unit <span class="op">=</span> <span class="st">"cm"</span>, dpi <span class="op">=</span> <span class="va">dpi</span>,</span>
-<span>                   show_messages <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span>,  <span class="co"># cm</span></span>
-<span>  rootpx  <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">sapply</a></span><span class="op">(</span><span class="va">slices</span>, <span class="va">n_root</span><span class="op">)</span>,</span>
-<span>  soilpx  <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">sapply</a></span><span class="op">(</span><span class="va">slices</span>, <span class="va">n_soil</span><span class="op">)</span></span>
-<span><span class="op">)</span></span>
-<span></span>
-<span><span class="co"># root length per observed area (root + soil pixels)</span></span>
-<span><span class="va">slice_traits</span><span class="op">$</span><span class="va">rld</span> <span class="op">&lt;-</span> <span class="va">slice_traits</span><span class="op">$</span><span class="va">rootlen</span> <span class="op">/</span></span>
-<span>                    <span class="op">(</span><span class="op">(</span><span class="va">slice_traits</span><span class="op">$</span><span class="va">rootpx</span> <span class="op">+</span> <span class="va">slice_traits</span><span class="op">$</span><span class="va">soilpx</span><span class="op">)</span> <span class="op">*</span></span>
-<span>                       <span class="op">(</span><span class="fl">2.54</span> <span class="op">/</span> <span class="va">dpi</span><span class="op">)</span><span class="op">^</span><span class="fl">2</span><span class="op">)</span></span></code></pre></div>
-<p><code><a href="../reference/rhythmicity.html">rhythmicity()</a></code> then fits a sine wave to the trait along the slices and tests
-whether its amplitude differs from zero. The period of the sine, the length of
-one full cycle, is set to the number of slices, so one cycle is one full turn
-of the tube. The fit returns three quantities: the mean level around the tube
-(<code>offset</code>), half the difference between the highest and lowest point
-(<code>amplitude</code>), and the slice at which the curve peaks (<code>peakTime</code>), shown in
-Figure <a href="#fig:rhythm-plots-1">14</a> and as a cross-section of the tube in Figure
-<a href="#fig:rhythm-plots-2">15</a>. The test
-follows the likelihood-based rhythmicity tests of Ding <em>et al.</em> (2021).</p>
-<div class="sourceCode" id="cb27"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">res</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/rhythmicity.html">rhythmicity</a></span><span class="op">(</span></span>
-<span>  x          <span class="op">=</span> <span class="va">slice_traits</span><span class="op">$</span><span class="va">slice</span>,</span>
-<span>  y          <span class="op">=</span> <span class="va">slice_traits</span><span class="op">$</span><span class="va">rld</span>,</span>
-<span>  fix_period <span class="op">=</span> <span class="va">n_slices</span>,</span>
-<span>  method     <span class="op">=</span> <span class="st">"F"</span></span>
-<span><span class="op">)</span></span>
-<span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"Mean %.4f | Amplitude %.4f | Phase %.2f | R2 %.3f | p %.4f\n"</span>,</span>
-<span>            <span class="va">res</span><span class="op">$</span><span class="va">offset</span>, <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span>, <span class="va">res</span><span class="op">$</span><span class="va">phase</span>, <span class="va">res</span><span class="op">$</span><span class="va">R2</span>, <span class="va">res</span><span class="op">$</span><span class="va">p_value</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; Mean 6.0539 | Amplitude 2.4897 | Phase 39.79 | R2 0.669 | p 0.0000</span></span></code></pre></div>
-<div class="sourceCode" id="cb28"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="co"># Smooth fitted sine over the slice index</span></span>
-<span><span class="va">fit_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>slice <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">1</span>, <span class="va">n_slices</span>, length.out <span class="op">=</span> <span class="fl">200</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="va">fit_df</span><span class="op">$</span><span class="va">rld</span> <span class="op">&lt;-</span> <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span> <span class="op">*</span></span>
-<span>              <span class="fu"><a href="https://rdrr.io/r/base/Trig.html" class="external-link">sin</a></span><span class="op">(</span><span class="fl">2</span> <span class="op">*</span> <span class="va">pi</span> <span class="op">/</span> <span class="va">n_slices</span> <span class="op">*</span> <span class="op">(</span><span class="va">fit_df</span><span class="op">$</span><span class="va">slice</span> <span class="op">+</span> <span class="va">res</span><span class="op">$</span><span class="va">phase</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
-<span>              <span class="va">res</span><span class="op">$</span><span class="va">offset</span></span>
-<span></span>
-<span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggplot.html" class="external-link">ggplot</a></span><span class="op">(</span><span class="va">slice_traits</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span><span class="va">slice</span>, <span class="va">rld</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_point.html" class="external-link">geom_point</a></span><span class="op">(</span>color <span class="op">=</span> <span class="st">"gray50"</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_path.html" class="external-link">geom_line</a></span><span class="op">(</span>data <span class="op">=</span> <span class="va">fit_df</span>, color <span class="op">=</span> <span class="st">"coral"</span>, linewidth <span class="op">=</span> <span class="fl">1</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_abline.html" class="external-link">geom_hline</a></span><span class="op">(</span>yintercept <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span>, color <span class="op">=</span> <span class="st">"gray40"</span>, linetype <span class="op">=</span> <span class="fl">3</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"text"</span>, x <span class="op">=</span> <span class="fl">1</span>, y <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span>, hjust <span class="op">=</span> <span class="fl">0</span>, vjust <span class="op">=</span> <span class="op">-</span><span class="fl">0.5</span>,</span>
-<span>           size <span class="op">=</span> <span class="fl">3</span>, color <span class="op">=</span> <span class="st">"gray30"</span>, label <span class="op">=</span> <span class="st">"offset (mean around the tube)"</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"segment"</span>, x <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">peakTime</span>, xend <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">peakTime</span>,</span>
-<span>           y <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span>, yend <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span> <span class="op">+</span> <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span>,</span>
-<span>           linetype <span class="op">=</span> <span class="fl">2</span>, color <span class="op">=</span> <span class="st">"firebrick3"</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"text"</span>, x <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">peakTime</span>, y <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">offset</span> <span class="op">+</span> <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span>,</span>
-<span>           hjust <span class="op">=</span> <span class="op">-</span><span class="fl">0.08</span>, vjust <span class="op">=</span> <span class="fl">0.5</span>, size <span class="op">=</span> <span class="fl">3</span>, color <span class="op">=</span> <span class="st">"firebrick3"</span>,</span>
-<span>           label <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"peak at slice %.1f"</span>, <span class="va">res</span><span class="op">$</span><span class="va">peakTime</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"text"</span>, x <span class="op">=</span> <span class="cn">Inf</span>, y <span class="op">=</span> <span class="cn">Inf</span>, hjust <span class="op">=</span> <span class="fl">1.05</span>, vjust <span class="op">=</span> <span class="fl">1.5</span>,</span>
-<span>           label <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"A = %.4f, R2 = %.3f, p = %.4f"</span>,</span>
-<span>                           <span class="va">res</span><span class="op">$</span><span class="va">amplitude</span>, <span class="va">res</span><span class="op">$</span><span class="va">R2</span>, <span class="va">res</span><span class="op">$</span><span class="va">p_value</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggtheme.html" class="external-link">theme_minimal</a></span><span class="op">(</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">labs</a></span><span class="op">(</span>x <span class="op">=</span> <span class="st">"Circumferential slice (1 = top row of the image)"</span>,</span>
-<span>       y <span class="op">=</span> <span class="st">"Root Length Density (cm / cm2)"</span>,</span>
-<span>       title <span class="op">=</span> <span class="st">"Root distribution around tube circumference"</span><span class="op">)</span></span></code></pre></div>
-<div class="figure">
-<span style="display:block;" id="fig:rhythm-plots-1"></span>
-<img src="Rootopia_Overview_vignette_files/figure-html/rhythm-plots-1.png" alt="Root length density against position around the tube circumference, with the fitted sine curve."><p class="caption">
-Figure 14: Root length density around the circumference, with the fitted sine.
-</p>
-</div>
-<div class="sourceCode" id="cb29"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span></span>
-<span><span class="co"># cross section view</span></span>
-<span><span class="va">inner</span> <span class="op">&lt;-</span> <span class="fl">6</span></span>
-<span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggplot.html" class="external-link">ggplot</a></span><span class="op">(</span><span class="va">slice_traits</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span><span class="va">slice</span>, <span class="va">rld</span> <span class="op">+</span> <span class="va">inner</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_bar.html" class="external-link">geom_col</a></span><span class="op">(</span>fill <span class="op">=</span> <span class="st">"steelblue"</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="co"># In polar coordinates a vertical line is a radius, so this marks the fitted</span></span>
-<span>  <span class="co"># peak.</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_abline.html" class="external-link">geom_vline</a></span><span class="op">(</span>xintercept <span class="op">=</span> <span class="va">res</span><span class="op">$</span><span class="va">peakTime</span>, color <span class="op">=</span> <span class="st">"firebrick3"</span>,</span>
-<span>             linetype <span class="op">=</span> <span class="fl">2</span>, linewidth <span class="op">=</span> <span class="fl">0.8</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/coord_radial.html" class="external-link">coord_polar</a></span><span class="op">(</span>start <span class="op">=</span> <span class="va">pi</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">xlab</a></span><span class="op">(</span><span class="st">""</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">ylab</a></span><span class="op">(</span><span class="st">""</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">ggtitle</a></span><span class="op">(</span><span class="st">"Circumferential Root Length Distribution"</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggtheme.html" class="external-link">theme_light</a></span><span class="op">(</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/theme.html" class="external-link">theme</a></span><span class="op">(</span>axis.text <span class="op">=</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/element.html" class="external-link">element_blank</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/annotate.html" class="external-link">annotate</a></span><span class="op">(</span><span class="st">"rect"</span>, xmin <span class="op">=</span> <span class="op">-</span><span class="cn">Inf</span>, xmax <span class="op">=</span> <span class="cn">Inf</span>, ymin <span class="op">=</span> <span class="fl">0</span>, ymax <span class="op">=</span> <span class="va">inner</span>,</span>
-<span>           fill <span class="op">=</span> <span class="st">"white"</span>, color <span class="op">=</span> <span class="cn">NA</span><span class="op">)</span></span></code></pre></div>
-<div class="figure">
-<span style="display:block;" id="fig:rhythm-plots-2"></span>
-<img src="Rootopia_Overview_vignette_files/figure-html/rhythm-plots-2.png" alt="The same distribution drawn on polar axes as a cross-section through the tube."><p class="caption">
-Figure 15: The same distribution on polar axes.
-</p>
-</div>
-<p>A significant amplitude means more roots on one side of the tube. If the
-pattern is clearly an upper-side or lower-side effect, the position of the
-peak can also locate the rotational center of the tube: <code>peakTime</code> divided by
-the number of slices gives its position as a fraction of the image height,
-counted from the top row. This works only with a positive amplitude; a negative
-one means the fitted peak is in fact the low point.</p>
-</div>
-<div class="section level3">
 <h3 id="comparing-depth-distributions">Comparing depth distributions<a class="anchor" aria-label="anchor" href="#comparing-depth-distributions"></a>
 </h3>
 <p>Mean rooting depth summarizes a profile by where the bulk of its roots lies,
@@ -1331,7 +1386,7 @@ but it says nothing about the shape of the profile. Two profiles with the same
 mean rooting depth can differ completely: one with all roots at intermediate
 depth, the other with roots near the surface and again deep down. Such
 profiles take up water and nutrients from different soil layers.
-Figure <a href="#fig:profile-shapes">16</a> shows a reference profile (blue) next to
+Figure <a href="#fig:profile-shapes">17</a> shows a reference profile (blue) next to
 three others (orange): a bimodal profile with the same mean rooting depth
 (solid), the same profile 10 cm deeper (dotted), and a profile with equal root
 at every depth (dot-dash).</p>
@@ -1381,7 +1436,7 @@ at every depth (dot-dash).</p>
 <div class="figure">
 <span style="display:block;" id="fig:profile-shapes"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/profile-shapes-1.png" alt="Root share per depth interval for a unimodal reference profile and a bimodal profile, plotted with depth increasing downward. Both have the same mean rooting depth."><p class="caption">
-Figure 16: Four root profiles; the bimodal one has the same mean rooting depth as the reference.
+Figure 17: Share of root length in each 5 cm depth interval for a reference profile (blue) and three alternatives (orange): a bimodal profile with the same mean rooting depth (solid), the reference 10 cm deeper (dotted) and equal root at every depth (dot-dash). The gray line is the mean rooting depth of the reference. Depth increases downward.
 </p>
 </div>
 <div class="sourceCode" id="cb31"><pre class="downlit sourceCode r">
@@ -1395,7 +1450,7 @@ and is expressed in centimeters of depth. Moving the same profile 10 cm deeper
 gives a distance of 10 cm. Profiles of different shape give a distance that
 reflects both how much of the root has to be moved and how far.</p>
 <p>The distance can be read from the cumulative profiles: it is the area between
-the two curves. In Figure <a href="#fig:wasserstein">17</a>, the reference profile is compared with the same
+the two curves. In Figure <a href="#fig:wasserstein">18</a>, the reference profile is compared with the same
 profile 10 and 35 cm deeper, with an even profile, and with the bimodal profile
 from above.</p>
 <div class="sourceCode" id="cb32"><pre class="downlit sourceCode r">
@@ -1430,7 +1485,7 @@ from above.</p>
 <div class="figure">
 <span style="display:block;" id="fig:wasserstein"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/wasserstein-1.png" alt="Four panels, each showing the cumulative share of root with depth for a reference profile and a comparison profile, with the area between them shaded: the same profile 10 cm deeper, 35 cm deeper, an even profile, and a bimodal profile with the same mean rooting depth as the reference."><p class="caption">
-Figure 17: Earth-mover distance as the area between cumulative profiles.
+Figure 18: The distance between two root profiles (Wasserstein or earth-mover distance) is the shaded area between their cumulative curves. Each panel compares the reference (blue) with another profile (orange); the distance in cm, the average depth the root must move to turn one profile into the other, is printed at the top.
 </p>
 </div>
 <div class="sourceCode" id="cb33"><pre class="downlit sourceCode r">
@@ -1489,12 +1544,19 @@ overestimate turnover.</li>
 <p>The RGB image also describes the soil. These analyses depend on the color
 quality of the scans: scanners that render color inconsistently, or mosaics
 whose frames were exposed differently, limit what they can show.</p>
-<p><code><a href="../reference/classify_soil_rgb.html">classify_soil_rgb()</a></code> assigns every pixel to a material class, such as dark
-soil, red soil, root or tape, by comparing its color with reference colors.
-Pixels that match no class closely are left unclassified. The reference colors
-can be adapted to a scanner with <code><a href="../reference/build_soil_centroids.html">build_soil_centroids()</a></code>. Figure
-<a href="#fig:soil-classify">18</a> shows the class map beside the scan, and Figure
-<a href="#fig:soil-plot">19</a> how similar the classes are in color.</p>
+<p><code><a href="../reference/classify_soil_rgb.html">classify_soil_rgb()</a></code> assigns every pixel to a material class by comparing its
+color with reference colors in the CIELAB color space. The five default classes
+are dark soil, red soil, root, silver tape and coarse debris. Pixels that match
+no class closely, judged by a maximum distance per class, are left
+unclassified. The default reference colors were calibrated on the Oulanka 2023
+minirhizotron scans, from one scanner, site and protocol, so for other data
+they should be rebuilt with <code><a href="../reference/build_soil_centroids.html">build_soil_centroids()</a></code> from colors picked in your
+own images. Dark and red soil lie close together in color, about 10 CIELAB
+units apart in the defaults, so watch the share of unclassified pixels when
+you separate them. A class is a color category: the classification uses color
+only. Figure
+<a href="#fig:soil-classify">19</a> shows the class map beside the scan, and Figure
+<a href="#fig:soil-plot">20</a> how similar the classes are in color.</p>
 <div class="sourceCode" id="cb36"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># downsample_fact speeds up the demo; drop it for full resolution</span></span>
 <span><span class="va">result</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/classify_soil_rgb.html">classify_soil_rgb</a></span><span class="op">(</span><span class="va">rgb</span>, downsample_fact <span class="op">=</span> <span class="fl">4</span>, verbose <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
@@ -1509,7 +1571,7 @@ can be adapted to a scanner with <code><a href="../reference/build_soil_centroid
 <div class="figure">
 <span style="display:block;" id="fig:soil-classify"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/soil-classify-1.png" alt="The RGB scan and the class map side by side over the same window, so each assigned class can be checked against the color it came from."><p class="caption">
-Figure 18: Scan and class map over the same window.
+Figure 19: The same window of the tube twice. Left: the RGB scan. Right: each pixel assigned to a soil material class (for example dark soil, red soil, root or tape); unmatched pixels are left unclassified.
 </p>
 </div>
 <div class="sourceCode" id="cb37"><pre class="downlit sourceCode r">
@@ -1519,12 +1581,22 @@ Figure 18: Scan and class map over the same window.
 <div class="figure">
 <span style="display:block;" id="fig:soil-plot"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/soil-plot-1.png" alt="Soil classification map beside a legend and a dendrogram of inter-class distances in LAB color space."><p class="caption">
-Figure 19: Soil classes with their distances in LAB color space.
+Figure 20: Soil classes and how similar they are in color. The tree joins classes that lie close together in the perceptual CIELAB color space at lower heights; classes joined only near the top differ most in color.
 </p>
 </div>
-<p><code><a href="../reference/analyze_soil_texture.html">analyze_soil_texture()</a></code> describes the texture of the image with gray-level
-co-occurrence measures from the <strong>glcm</strong> package, such as variance, contrast
-and entropy within a moving window (Figure <a href="#fig:soil-texture">20</a>).</p>
+<p><code><a href="../reference/analyze_soil_texture.html">analyze_soil_texture()</a></code> describes how brightness varies from pixel to pixel,
+which is what the eye reads as a smooth or a coarse surface. It first converts
+the color image to gray and reduces it to a small number of gray levels
+(<code>grays</code>). Within a moving window (<code>window</code>), it then counts how often each pair
+of gray levels occurs in neighboring pixels. This count is the gray-level
+co-occurrence matrix (GLCM), and the <strong>glcm</strong> package summarizes it with
+statistics. Variance is the spread of gray levels; second moment is high when a
+few pairs of levels dominate, which means a uniform texture; entropy is high
+when many pairs occur about equally often, which means an irregular texture;
+correlation measures how well a pixel’s gray level predicts that of its
+neighbor. Further statistics, such as contrast, are available through
+<code>metrics</code>. The result is one raster per statistic, each cell holding the value
+for the window centered on it (Figure <a href="#fig:soil-texture">21</a>).</p>
 <div class="sourceCode" id="cb39"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">tex</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/analyze_soil_texture.html">analyze_soil_texture</a></span><span class="op">(</span></span>
 <span>  <span class="va">rgb</span>,</span>
@@ -1536,14 +1608,14 @@ and entropy within a moving window (Figure <a href="#fig:soil-texture">20</a>).<
 <div class="figure">
 <span style="display:block;" id="fig:soil-texture"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/soil-texture-1.png" alt="Four GLCM texture rasters of the scan: variance, second moment, correlation and entropy."><p class="caption">
-Figure 20: Four GLCM texture rasters of the scan.
+Figure 21: Texture of the scan in a 5 x 5 pixel moving window (window, adjustable), measured with four gray-level co-occurrence matrix (GLCM) statistics: variance, second moment, correlation and entropy. Gray levels are reduced to 12 (grays, adjustable) before the matrices are built.
 </p>
 </div>
 <p>The soil directly around roots, the rhizosphere, can differ from the bulk soil.
-<code><a href="../reference/create_root_buffer.html">create_root_buffer()</a></code> draws a band of chosen width around every root, so that
-color or texture can be compared between roots, the band around them and the
-remaining soil. Figures <a href="#fig:root-buffer-1">21</a> to <a href="#fig:root-buffer-3">23</a>
-show bands of 3 and 10 pixels, and Figure <a href="#fig:rgb-zones">24</a> compares the
+<code><a href="../reference/create_root_buffer.html">create_root_buffer()</a></code> draws a band of chosen width around every root, called
+the halo, so that color or texture can be compared between roots, their halo
+and the remaining soil. Figures <a href="#fig:root-buffer-1">22</a> to <a href="#fig:root-buffer-3">24</a>
+show halos of 3 and 10 pixels, and Figure <a href="#fig:rgb-zones">25</a> compares the
 brightness of the three groups.</p>
 <div class="sourceCode" id="cb40"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">halo</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/create_root_buffer.html">create_root_buffer</a></span><span class="op">(</span><span class="va">root_layer</span>, width <span class="op">=</span> <span class="fl">3</span>, halo_only <span class="op">=</span> <span class="cn">TRUE</span>,</span>
@@ -1552,30 +1624,31 @@ brightness of the three groups.</p>
 <div class="figure">
 <span style="display:block;" id="fig:root-buffer-1"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/root-buffer-1.png" alt="Rhizosphere halo of width 3 pixels around each root, with the magnified region outlined."><p class="caption">
-Figure 21: A rhizosphere halo three pixels wide.
+Figure 22: Halo only (roots excluded): the soil pixels within 3 pixels of any root, measured over a square neighborhood (width, adjustable). The outlined region is magnified in the next figure.
 </p>
 </div>
 <div class="figure">
 <span style="display:block;" id="fig:root-buffer-2"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/root-buffer-2.png" alt="The same halo magnified to native resolution."><p class="caption">
-Figure 22: The same halo at native resolution.
+Figure 23: Magnified region of the 3-pixel halo above, at native resolution.
 </p>
 </div>
 <div class="sourceCode" id="cb41"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span></span>
-<span><span class="va">halo10</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/create_root_buffer.html">create_root_buffer</a></span><span class="op">(</span><span class="va">root_layer</span>, width <span class="op">=</span> <span class="fl">10</span>, halo_only <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span><span class="co"># Same window as the 3 px halo above: default center and the same frac.</span></span>
+<span><span class="va">halo10</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/create_root_buffer.html">create_root_buffer</a></span><span class="op">(</span><span class="va">root_layer</span>, width <span class="op">=</span> <span class="fl">10</span>, halo_only <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>                             kernel <span class="op">=</span> <span class="st">"circle"</span><span class="op">)</span></span>
-<span><span class="fu"><a href="../reference/zoom_plot.html">zoom_plot</a></span><span class="op">(</span><span class="va">halo10</span>, main <span class="op">=</span> <span class="st">"Roots + halo (width 10)"</span>, frac <span class="op">=</span> <span class="fl">0.25</span>,</span>
+<span><span class="fu"><a href="../reference/zoom_plot.html">zoom_plot</a></span><span class="op">(</span><span class="va">halo10</span>, main <span class="op">=</span> <span class="st">"Rhizosphere halo (width 10)"</span>, frac <span class="op">=</span> <span class="fl">0.1</span>,</span>
 <span>          overview <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
 <div class="figure">
 <span style="display:block;" id="fig:root-buffer-3"></span>
-<img src="Rootopia_Overview_vignette_files/figure-html/root-buffer-3.png" alt="Roots together with their width-10 halo."><p class="caption">
-Figure 23: Roots with a halo ten pixels wide.
+<img src="Rootopia_Overview_vignette_files/figure-html/root-buffer-3.png" alt="The same window with a halo of width 10 pixels around each root."><p class="caption">
+Figure 24: The same window with a 10-pixel halo (roots excluded).
 </p>
 </div>
 <div class="sourceCode" id="cb42"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="co"># A 10 px halo with roots excluded, so the three groups do not overlap.</span></span>
-<span><span class="va">halo_only</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/create_root_buffer.html">create_root_buffer</a></span><span class="op">(</span><span class="va">root_layer</span>, width <span class="op">=</span> <span class="fl">10</span>, halo_only <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<code class="sourceCode R"><span><span class="co"># A 3 px halo with roots excluded, so the three groups do not overlap.</span></span>
+<span><span class="va">halo_only</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/create_root_buffer.html">create_root_buffer</a></span><span class="op">(</span><span class="va">root_layer</span>, width <span class="op">=</span> <span class="fl">3</span>, halo_only <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>                                kernel <span class="op">=</span> <span class="st">"circle"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># The unweighted mean of the three channels. This is not luminosity: a</span></span>
@@ -1613,28 +1686,90 @@ Figure 23: Roots with a halo ten pixels wide.
 <div class="figure">
 <span style="display:block;" id="fig:rgb-zones"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/rgb-zones-1.png" alt="Three density curves of pixel brightness: root pixels, the halo of soil immediately around the roots, and the remaining bulk peat."><p class="caption">
-Figure 24: Brightness of root, halo and background pixels.
+Figure 25: Distribution of pixel brightness (mean of the red, green and blue values) for three groups: root pixels, the soil in the 3-pixel halo around the roots (roots excluded), and all remaining soil (bulk peat).
 </p>
 </div>
 <div style="page-break-after: always;"></div>
 </div>
 </div>
 <div class="section level2">
-<h2 id="part-iii-flatbed-scans">Part III: flatbed scans<a class="anchor" aria-label="anchor" href="#part-iii-flatbed-scans"></a>
+<h2 id="part-iii-flatbed-scans">Part III: Flatbed scans<a class="anchor" aria-label="anchor" href="#part-iii-flatbed-scans"></a>
 </h2>
 <p>Flatbed scans of excavated, washed roots are the standard source for
 morphological root traits such as length, diameter and their distributions.
 They have no depth axis, but they show roots laid flat and unobstructed, which
-also allows the branching structure to be analyzed. The same functions as in
-Part I apply, with <code>geometry = "flat"</code> wherever depth would be used.</p>
+also allows the branching structure to be analyzed. Because the preparation
+differs from the tube workflow, flatbed scans have a part of their own. Length,
+area and diameter use the same functions as in Part I, with
+<code>geometry = "flat"</code> wherever depth would be used. The table shows which
+preparation steps carry over.</p>
+<table class="table">
+<colgroup>
+<col width="26%">
+<col width="36%">
+<col width="36%">
+</colgroup>
+<thead><tr class="header">
+<th>Step</th>
+<th>Minirhizotron tubes (Part I)</th>
+<th>Flatbed scans (this part)</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>Stitching frames</td>
+<td>joins the overlapping frames of a tube</td>
+<td>not used in this article</td>
+</tr>
+<tr class="even">
+<td>Segmentation</td>
+<td>trained model, because soil images have low contrast</td>
+<td>brightness threshold where the contrast is good (see “Segmenting the roots”)</td>
+</tr>
+<tr class="odd">
+<td>Aligning sessions</td>
+<td>crops sessions to the same band of the tube</td>
+<td>not used: there is no tube to turn</td>
+</tr>
+<tr class="even">
+<td>Depth map and depth intervals</td>
+<td>depth from the tube geometry</td>
+<td>not used: there is no depth axis</td>
+</tr>
+<tr class="odd">
+<td>Cleaning specks and holes</td>
+<td>optional, used with care</td>
+<td>used before the skeleton is computed</td>
+</tr>
+<tr class="even">
+<td>Skeleton</td>
+<td>from the model or <code><a href="../reference/skeletonize_image.html">skeletonize_image()</a></code>
+</td>
+<td>
+<code><a href="../reference/skeletonize_image.html">skeletonize_image()</a></code>, then spur pruning</td>
+</tr>
+<tr class="odd">
+<td>Branching structure</td>
+<td>not shown in this article</td>
+<td>
+<code><a href="../reference/branch_order_map.html">branch_order_map()</a></code> and branch order</td>
+</tr>
+<tr class="even">
+<td>Length and diameter</td>
+<td>
+<code><a href="../reference/root_length.html">root_length()</a></code>, <code><a href="../reference/root_diameter.html">root_diameter()</a></code>
+</td>
+<td>the same functions</td>
+</tr>
+</tbody>
+</table>
 <div class="section level3">
 <h3 id="cleaning-the-segmented-root-image">Cleaning the segmented root image<a class="anchor" aria-label="anchor" href="#cleaning-the-segmented-root-image"></a>
 </h3>
 <p>Segmented flatbed images often contain isolated specks of a few pixels, such
 as soil particles or dust, and small holes inside roots. Specks would be
 counted as tiny separate roots, and holes become small loops in the skeleton.
-<code><a href="../reference/clean_image.html">clean_image()</a></code> removes both up to a chosen size. Figures <a href="#fig:fb-clean-1">25</a>
-to <a href="#fig:fb-clean-3">27</a> show part of the example scan before and after cleaning.</p>
+<code><a href="../reference/clean_image.html">clean_image()</a></code> removes both up to a chosen size. Figures <a href="#fig:fb-clean-1">26</a>
+to <a href="#fig:fb-clean-3">28</a> show part of the example scan before and after cleaning.</p>
 <div class="sourceCode" id="cb43"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">flatbed_scan_example</span><span class="op">)</span></span>
 <span></span>
@@ -1663,13 +1798,13 @@ to <a href="#fig:fb-clean-3">27</a> show part of the example scan before and aft
 <div class="figure">
 <span style="display:block;" id="fig:fb-clean-1"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/fb-clean-1.png" alt="Whole segmented flatbed scan with the magnified window outlined."><p class="caption">
-Figure 25: The segmented flatbed scan before cleaning, with the magnified window outlined.
+Figure 26: Segmented flatbed scan before cleaning. The outlined window is magnified in the next two figures.
 </p>
 </div>
 <div class="figure">
 <span style="display:block;" id="fig:fb-clean-2"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/fb-clean-2.png" alt="Magnified window before cleaning, with small specks visible."><p class="caption">
-Figure 26: The same window before cleaning.
+Figure 27: Magnified window before cleaning: small specks are visible.
 </p>
 </div>
 <div class="sourceCode" id="cb44"><pre class="downlit sourceCode r">
@@ -1678,7 +1813,7 @@ Figure 26: The same window before cleaning.
 <div class="figure">
 <span style="display:block;" id="fig:fb-clean-3"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/fb-clean-3.png" alt="Magnified window after cleaning, without specks."><p class="caption">
-Figure 27: The same window after cleaning.
+Figure 28: The same window after cleaning, which removes objects and fills holes of up to 50 pixels (drop_objects_upto, fill_holes_upto; adjustable).
 </p>
 </div>
 </div>
@@ -1688,7 +1823,7 @@ Figure 27: The same window after cleaning.
 <p>The skeleton of a cleaned image still carries short side branches, spurs,
 where the outline of a root is uneven. They are not roots, but each adds a tip
 and a branch point. <code><a href="../reference/prune_skeleton.html">prune_skeleton()</a></code> removes terminal branches shorter than
-a chosen length. Figures <a href="#fig:fb-skeleton-1">28</a> and <a href="#fig:fb-skeleton-2">29</a>
+a chosen length. Figures <a href="#fig:fb-skeleton-1">29</a> and <a href="#fig:fb-skeleton-2">30</a>
 compare the same window before and after pruning.</p>
 <div class="sourceCode" id="cb45"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fb_skl</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/skeletonize_image.html">skeletonize_image</a></span><span class="op">(</span><span class="va">fb_clean</span>, verbose <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
@@ -1708,7 +1843,7 @@ compare the same window before and after pruning.</p>
 <div class="figure">
 <span style="display:block;" id="fig:fb-skeleton-1"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/fb-skeleton-1.png" alt="Magnified window of the flatbed skeleton with short spurs along the roots."><p class="caption">
-Figure 28: The skeleton before pruning.
+Figure 29: Skeleton of the magnified window before pruning; short side branches (spurs) run off the main roots.
 </p>
 </div>
 <div class="sourceCode" id="cb46"><pre class="downlit sourceCode r">
@@ -1717,13 +1852,19 @@ Figure 28: The skeleton before pruning.
 <div class="figure">
 <span style="display:block;" id="fig:fb-skeleton-2"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/fb-skeleton-2.png" alt="The same window after pruning, with the spurs removed."><p class="caption">
-Figure 29: The skeleton after pruning short spurs.
+Figure 30: The same window after pruning, which removes terminal branches shorter than 50 pixels (min_length, adjustable).
 </p>
 </div>
 </div>
 <div class="section level3">
 <h3 id="from-skeleton-to-branching-structure">From skeleton to branching structure<a class="anchor" aria-label="anchor" href="#from-skeleton-to-branching-structure"></a>
 </h3>
+<p>Branching structure is shown here for flatbed scans only. <code><a href="../reference/branch_order_map.html">branch_order_map()</a></code>
+takes a skeleton and a segmented root image, so the function itself does not
+depend on where the image came from, but the result is clearest where a
+continuous root system, or a continuous fragment of one, is visible, as in
+excavated roots. In a minirhizotron image a root can leave the tube surface for
+a short stretch, which interrupts the path along which branch order is counted.</p>
 <p><code><a href="../reference/branch_order_map.html">branch_order_map()</a></code> traces the skeleton into segments, the stretches of root
 between two branch points or a branch point and a tip, and links them into a
 branching network. One problem has to be solved on the way. Where two roots
@@ -1735,7 +1876,7 @@ each root runs straight through the crossing; by default, a root may bend by up
 to 60 degrees there. Arms that find no partner are treated as branches. Where
 three arms meet, the point is always a branch point, and the arm that best
 continues the parent root, judged by straightness and diameter, is taken as
-the parent. Figure <a href="#fig:node-gallery-file">30</a> shows how this reads a set of synthetic examples, each color one root.</p>
+the parent. Figure <a href="#fig:node-gallery-file">31</a> shows how this reads a set of synthetic examples, each color one root.</p>
 <div class="sourceCode" id="cb47"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># The segment graph over a whole tray is the slowest step in this article.</span></span>
 <span><span class="va">order_res</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/branch_order_map.html">branch_order_map</a></span><span class="op">(</span></span>
@@ -1748,7 +1889,7 @@ the parent. Figure <a href="#fig:node-gallery-file">30</a> shows how this reads 
 <div class="figure">
 <span style="display:block;" id="fig:node-gallery-file"></span>
 <img src="figures/node_gallery.png" alt="Ten panels in two rows, each a synthetic node traced at default settings. Each root is one hue, laterals are darker tones of the root they leave, axes are drawn wider than branches, and the input centerlines are dashed on top. The top row holds three three-arm junctions, an axis with two forward-sweeping laterals, and a square crossing. The bottom row holds a 20-degree crossing, the same crossing with one root much thicker than the other, a crossing with two thin laterals, a crossing with a lateral at 45 degrees, and three roots meeting at one point with a stub on every arm." width="100%"><p class="caption">
-Figure 30: Ten synthetic nodes as the pipeline reads them.
+Figure 31: Ten synthetic junctions (points where center lines meet or cross) as branch_order_map() reads them at default settings. Each hue is one root, laterals are darker tones of the root they leave, and dashed lines are the input center lines.
 </p>
 </div>
 <p>Very shallow crossings, below about 20 degrees, cannot be resolved: the two
@@ -1813,11 +1954,11 @@ two segments of equal order meet. <code>order_from_tip</code> instead rises at e
 branching, one above its highest child, so it measures how deep the hierarchy
 goes; <code>root_max_order_from_tip</code> carries that value along a whole root. The
 topological approach, in which the order at the base equals the number of
-tips, is not computed. Figure <a href="#fig:orders-file">31</a> shows all four schemes on one synthetic root system.</p>
+tips, is not computed. Figure <a href="#fig:orders-file">32</a> shows all four schemes on one synthetic root system.</p>
 <div class="figure">
 <span style="display:block;" id="fig:orders-file"></span>
 <img src="figures/synthetic_orders.png" alt="The same synthetic branching system drawn four times, colored by order_from_tip, strahler_order, order_from_base and root_max_order_from_tip, with the orders each scheme produced printed beneath." width="100%"><p class="caption">
-Figure 31: The four branch order schemes on one synthetic root system.
+Figure 32: One synthetic root system colored by each of the four branch order schemes in the table above (order_from_tip, strahler_order, order_from_base, root_max_order_from_tip). Color is the order of a segment; the orders each scheme assigns are printed beneath.
 </p>
 </div>
 <p>The result of <code><a href="../reference/branch_order_map.html">branch_order_map()</a></code> also contains, per segment, its length,
@@ -1830,7 +1971,7 @@ diameter, number of tips and branch points, summarized per order class.</p>
 morphological traits of washed roots. Its distribution separates fine from
 coarse roots, and <code><a href="../reference/modal_peaks.html">modal_peaks()</a></code> finds the modes of the distribution where
 there is more than one. In the example scan the distribution has one peak and
-a long tail toward coarse roots (Figure <a href="#fig:flatbed-diameter">32</a>).</p>
+a long tail toward coarse roots (Figure <a href="#fig:flatbed-diameter">33</a>).</p>
 <div class="sourceCode" id="cb48"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">diam_fb</span>   <span class="op">&lt;-</span> <span class="fu"><a href="../reference/root_diameter.html">root_diameter</a></span><span class="op">(</span><span class="va">fb_clean</span>, skeleton_img <span class="op">=</span> <span class="va">fb_skl_pruned</span>,</span>
 <span>                           unit <span class="op">=</span> <span class="st">"cm"</span>, dpi <span class="op">=</span> <span class="fl">1200</span>, select_layer <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
@@ -1848,7 +1989,7 @@ a long tail toward coarse roots (Figure <a href="#fig:flatbed-diameter">32</a>).
 <div class="figure">
 <span style="display:block;" id="fig:flatbed-diameter"></span>
 <img src="Rootopia_Overview_vignette_files/figure-html/flatbed-diameter-1.png" alt="Histogram of root diameters across the flatbed window."><p class="caption">
-Figure 32: Root diameters across the flatbed window.
+Figure 33: Distribution of root diameters in the flatbed window, one value per skeleton pixel.
 </p>
 </div>
 <p>Where two roots cross and the crossing cannot be resolved, the network
@@ -1872,9 +2013,9 @@ follow the <code>unit</code> and <code>dpi</code> arguments; the tables assume c
 </h4>
 <table class="table">
 <colgroup>
-<col width="33%">
-<col width="33%">
-<col width="33%">
+<col width="31%">
+<col width="13%">
+<col width="55%">
 </colgroup>
 <thead><tr class="header">
 <th>Quantity</th>
@@ -1944,9 +2085,9 @@ follow the <code>unit</code> and <code>dpi</code> arguments; the tables assume c
 </h4>
 <table class="table">
 <colgroup>
-<col width="33%">
-<col width="33%">
-<col width="33%">
+<col width="31%">
+<col width="13%">
+<col width="55%">
 </colgroup>
 <thead><tr class="header">
 <th>Quantity</th>
@@ -1971,7 +2112,7 @@ follow the <code>unit</code> and <code>dpi</code> arguments; the tables assume c
 </tr>
 <tr class="even">
 <td>
-<code>amplitude</code>, <code>offset</code>, <code>peakTime</code>
+<code>amplitude</code>, <code>offset</code>, <code>peak_position</code>
 </td>
 <td>trait units, slice</td>
 <td>sine fit around the tube circumference</td>
@@ -1984,9 +2125,9 @@ follow the <code>unit</code> and <code>dpi</code> arguments; the tables assume c
 </h4>
 <table class="table">
 <colgroup>
-<col width="33%">
-<col width="33%">
-<col width="33%">
+<col width="40%">
+<col width="13%">
+<col width="45%">
 </colgroup>
 <thead><tr class="header">
 <th>Quantity</th>
@@ -2027,12 +2168,12 @@ follow the <code>unit</code> and <code>dpi</code> arguments; the tables assume c
 </h3>
 <p>Rootopia is mostly geometry and workflow. Much of the numerical work is done by
 other packages, and knowing which one is behind a function tells you where to
-look when a result surprises you.</p>
+look when you want to check a result.</p>
 <table class="table">
 <colgroup>
-<col width="33%">
-<col width="33%">
-<col width="33%">
+<col width="20%">
+<col width="64%">
+<col width="14%">
 </colgroup>
 <thead><tr class="header">
 <th>Package</th>
