@@ -13,3 +13,4 @@
 ^\.claude$
 ^CLAUDE\.md$
 ^vignettes/figures/.*\.tif$
+^vignettes/figures/trial_.*\.png$
