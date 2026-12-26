@@ -130,6 +130,7 @@ estimate_rotation_center = function(img, tape_brightness=0.66, extra_rows=100, s
 #' @return Named numeric vector: depth (column lag), rotation (row lag), peak.
 #' @export
 #' @examples
+#' # Two sessions of one tube, June and October 2023.
 #' data(seg_Oulanka2023_Session01_T067)
 #' data(seg_Oulanka2023_Session03_T067)
 #' img1 <- terra::rast(seg_Oulanka2023_Session01_T067)
@@ -418,8 +419,11 @@ rotation_censor <- function(img, center_offset = 0, cut_buffer = 0.02,
 #'
 #' @examples
 #' if (requireNamespace("RStoolbox", quietly = TRUE)) {
-#'   img = rgb_Oulanka2023_Session03_T067
-#'   Soil0Estimates = estimate_soil_surface(img)
+#'   rgb_file <- system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+#'                           package = "Rootopia")
+#'   img <- load_flexible_image(rgb_file, output_format = "spatrast",
+#'                              scale = "to_255")
+#'   Soil0Estimates <- estimate_soil_surface(img, dpi = 300)
 #' }
 estimate_soil_surface = function(img, search_area=0.45, tape_thresh=0.33, dpi=150, nclasses=3,
                      inverse=FALSE, tape_overlap=0.5, tape_brightness=0.6,

@@ -1,36 +1,3 @@
-#' @title Original Minirhizotron Root Scan - Session 3, Tube 67
-#' @description
-#' Original RGB root scan image from a sedge fen in northern Finland (October 2023).
-#' This image represents a composite of multiple stitched scans.
-#'
-#' @details
-#' The image represents a complete tube scan where:
-#' \itemize{
-#'   \item Columns correspond to tube length
-#'   \item Rows correspond to tube rotation
-#'   \item RGB channels represent true color information
-#' }
-#'
-#' @author Johannes Cunow \email{johannes.cunow@gmail.com}
-#' @format A numeric array (rows x columns x layers), values 0-255. Rebuild a
-#'   SpatRaster with \code{terra::rast()}. Dimensions:
-#'   \itemize{
-#'     \item 1160 rows (height)
-#'     \item 4899 columns (width)
-#'     \item 3 layers (RGB channels)
-#'   }
-#' @usage data(rgb_Oulanka2023_Session03_T067)
-#' @source
-#' Original minirhizotron images acquired by Johannes Cunow and Gesche Blume-Werry
-#' at Oulanka Research Station, Finland, in October 2023.
-#' @examples
-#' \dontrun{
-#'   data(rgb_Oulanka2023_Session03_T067)
-#'   rgb_Oulanka2023_Session03_T067 = terra::rast(rgb_Oulanka2023_Session03_T067)
-#'   terra::plotRGB(rgb_Oulanka2023_Session03_T067, maxcell = Inf)
-#' }
-"rgb_Oulanka2023_Session03_T067"
-
 #' @title Segmented Minirhizotron Root Scan - Session 1, Tube 67
 #' @description
 #' Segmented root scan image from a sedge fen in northern Finland (June 2023).
@@ -64,6 +31,101 @@
 #'   terra::plot(seg_Oulanka2023_Session01_T067, maxcell = Inf)
 #' }
 "seg_Oulanka2023_Session01_T067"
+
+#' @title Segmented Minirhizotron Root Scan - 2024, Session 3, Tube 54
+#' @description
+#' Segmented root scan of one minirhizotron tube in a sedge fen in northern
+#' Finland (Oulanka, 2024, session 3), scanned at 300 dpi and segmented with
+#' RootDetector. The RGB scan it was segmented from ships as
+#' \code{system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+#' package = "Rootopia")}, and its RootDetector skeleton as
+#' \code{\link{skl_Oulanka2024_Session03_T054}}; all three share one pixel grid.
+#'
+#' @details
+#' RootDetector's class image, values 0 and 255 per layer: roots are white
+#' (255 in all three layers), foreign objects such as tape are red (255 in
+#' layer 1 only), and background is black. So
+#' \itemize{
+#'   \item Layer 1: roots and foreign objects together
+#'   \item Layers 2 and 3 (identical): roots
+#' }
+#' and the foreign-object mask is layer 1 where layer 2 is 0, e.g.
+#' \code{seg[[1]] > 0 & seg[[2]] == 0} on the SpatRaster. In the 2023
+#' datasets layer 1 holds the foreign objects alone; that expression gives the
+#' same mask for both.
+#'
+#' Columns run along the tube (depth), rows around it. At 300 dpi one pixel
+#' is 25.4 / 300 = 0.085 mm.
+#'
+#' The RGB scan is stored as a JPEG to keep the package small. JPEG
+#' compression is lossy, so its colors differ slightly from the original TIFF.
+#' \code{load_flexible_image()} reads it with values 0-1; use
+#' \code{scale = "to_255"} for functions that expect 0-255.
+#'
+#' @format An integer array (rows x columns x layers), values 0-255. Rebuild a
+#'   SpatRaster with \code{terra::rast()}. Dimensions:
+#'   \itemize{
+#'     \item 2304 rows (height)
+#'     \item 7294 columns (width)
+#'     \item 3 layers (channels)
+#'   }
+#' @usage data(seg_Oulanka2024_Session03_T054)
+#' @author Johannes Cunow
+#' @source
+#' Minirhizotron images acquired at Oulanka Research Station, Finland (2024).
+#' Images were processed using RootDetector.
+#'
+#' @references
+#' Peters B, Blume-Werry G, Gillert A, et al. (2023)
+#' RootDetector: a convolutional neural network for root detection.
+#' Scientific Reports 13:1399. https://doi.org/10.1038/s41598-023-28400-x
+#' @examples
+#' \dontrun{
+#'   data(seg_Oulanka2024_Session03_T054)
+#'   seg <- terra::rast(seg_Oulanka2024_Session03_T054)
+#'   terra::plot(seg[[2]], maxcell = Inf)
+#'
+#'   rgb_file <- system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+#'                           package = "Rootopia")
+#'   rgb <- load_flexible_image(rgb_file, output_format = "spatrast",
+#'                              scale = "to_255")
+#'   terra::plotRGB(rgb, maxcell = Inf)
+#' }
+"seg_Oulanka2024_Session03_T054"
+
+#' @title Skeletonized Minirhizotron Root Scan - 2024, Session 3, Tube 54
+#' @description
+#' RootDetector skeleton of \code{\link{seg_Oulanka2024_Session03_T054}}, on the
+#' same 300 dpi pixel grid.
+#'
+#' @details
+#' Layers 2 and 3 (identical) hold the root skeleton as 0 (background) and a
+#' single non-zero value.
+#'
+#' @format An integer array (rows x columns x layers), values 0-255. Rebuild a
+#'   SpatRaster with \code{terra::rast()}. Dimensions:
+#'   \itemize{
+#'     \item 2304 rows (height)
+#'     \item 7294 columns (width)
+#'     \item 3 layers (channels)
+#'   }
+#' @usage data(skl_Oulanka2024_Session03_T054)
+#' @author Johannes Cunow
+#' @source
+#' Minirhizotron images acquired at Oulanka Research Station, Finland (2024).
+#' Images were processed using RootDetector.
+#'
+#' @references
+#' Peters B, Blume-Werry G, Gillert A, et al. (2023)
+#' RootDetector: a convolutional neural network for root detection.
+#' Scientific Reports 13:1399. https://doi.org/10.1038/s41598-023-28400-x
+#' @examples
+#' \dontrun{
+#'   data(skl_Oulanka2024_Session03_T054)
+#'   skl <- terra::rast(skl_Oulanka2024_Session03_T054)
+#'   terra::plot(skl[[2]], maxcell = Inf)
+#' }
+"skl_Oulanka2024_Session03_T054"
 
 #' @title Segmented Minirhizotron Root Scan - Session 3, Tube 67
 #' @description

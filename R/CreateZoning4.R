@@ -14,8 +14,8 @@
 #'
 #'
 #' @examples
-#' data(seg_Oulanka2023_Session03_T067)
-#' img <- terra::rast(seg_Oulanka2023_Session03_T067)
+#' data(seg_Oulanka2024_Session03_T054)
+#' img <- terra::rast(seg_Oulanka2024_Session03_T054)
 #' create_root_buffer(img, width = 2)
 create_root_buffer = function(img, width=2, halo_only=TRUE, kernel="circle") {
   
