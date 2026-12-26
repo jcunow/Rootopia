@@ -107,3 +107,10 @@ if a hit sits inside a call, a string or a name, leave it and note why.
 
 `R CMD check` is the acceptance test. If R is unavailable in the session, say
 so and list what you could not verify rather than implying a clean check.
+
+## Open issues
+
+Read this section at the start of every session and mention any open item that
+touches the task at hand. Delete an item once it is resolved.
+
+None at present.
