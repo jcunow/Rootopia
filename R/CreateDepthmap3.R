@@ -58,7 +58,10 @@
 #'   it, the conversion is applied and a warning says so. \code{45} is the same
 #'   angle either way
 #' @param dpi Numeric; image resolution in dots per inch
-#' @param start_soil Numeric; soil surface boundary in cm (0 = surface)
+#' @param start_soil Numeric; vertical depth of the soil surface below the top
+#'   of the image, in cm (0 = the image starts at the surface). A distance
+#'   \code{x} measured along a tilted tube corresponds to
+#'   \code{x * cos(angle_from_vertical * pi / 180)}
 #' @param center_offset Numeric; the image row of the top of the tube -- the
 #'   shallowest line of the curvature wave -- given in one of two forms:
 #'   \itemize{

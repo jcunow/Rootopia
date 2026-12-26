@@ -1257,8 +1257,11 @@ Depth is measured from the soil surface, so something has to say where in the
 image that surface is. On a minirhizotron tube the part above ground is covered
 with tape, and the end of that tape is the soil line.
 `estimate_soil_surface()` finds it and reports its pixel position along the
-depth axis. `start_soil` in `create_depthmap()` is in centimeters, so the two do
-not plug straight into each other -- convert with `cm = px * 2.54 / dpi`.
+tube. `start_soil` in `create_depthmap()` is the vertical depth of the surface in
+centimeters, so the two do not plug straight into each other. Pixels become
+centimeters along the tube with `px * 2.54 / dpi`, and centimeters along the tube
+become depth with `cos(angle)`, the insertion angle from vertical. At 45 degrees
+that second factor is 0.71.
 
 Get this wrong and every depth in the output is shifted by the same amount, so
 it is worth checking once per campaign rather than trusting a default.
@@ -1267,11 +1270,13 @@ it is worth checking once per campaign rather than trusting a default.
 
 ```{r}
 est <- estimate_soil_surface(rgb_image, dpi = 300)
-est$soil0        # pixel position of the soil surface along the depth axis
+est$soil0        # pixel position of the soil surface along the tube
 est$tape.end     # pixel position where the tape stops
 
-# start_soil is centimeters, soil0 is pixels, so convert.
-depthmap <- create_depthmap(img, start_soil = est$soil0 * 2.54 / 300, dpi = 300)
+# start_soil is a vertical depth in centimeters, soil0 is pixels along the tube.
+angle    <- 45                                   # degrees from vertical
+depthmap <- create_depthmap(img, angle_from_vertical = angle, dpi = 300,
+                            start_soil = est$soil0 * 2.54 / 300 * cos(angle * pi / 180))
 ```
 
 #### The rules

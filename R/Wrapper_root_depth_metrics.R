@@ -71,16 +71,20 @@
 #'   \code{create_depthmap()}.  Overrides the geometry inferred from
 #'   \code{insertion_angles} / \code{tube_diameter_cm} -- see
 #'   \strong{Geometry}.  Default \code{NULL} (infer).
-#' @param soil_starts Numeric. Depth offset in \strong{centimeters}, passed to
+#' @param soil_starts Numeric. \strong{Vertical} depth of the soil surface
+#'   below the top of the scan, in \strong{centimeters}, passed to
 #'   \code{create_depthmap()} as \code{start_soil} and subtracted from every
 #'   depth, so it sets where depth zero sits.  A positive value moves the zero
 #'   point deeper into the scan, which is what you want when the top of the
 #'   image is above the soil surface.  One value, or one per image.  Default
 #'   \code{0}, which reads depths relative to the top of the scan.
 #'
+#'   A distance measured \emph{along the tube} has to be multiplied by
+#'   \code{cos(insertion_angles * pi / 180)} first, because depth runs straight
+#'   down and the tube does not; at 45 degrees that factor is 0.71.
 #'   \code{estimate_soil_surface()} reports the soil line as a \strong{pixel}
-#'   position along the depth axis, so convert before passing it here:
-#'   \code{soil_starts = soil0 * 2.54 / dpi}.
+#'   position along the tube, so convert before passing it here:
+#'   \code{soil_starts = soil0 * 2.54 / dpi * cos(insertion_angles * pi / 180)}.
 #' @param tube_names Character or \code{NULL}. Sample/tube identifiers added as
 #'   the \code{Tube} column.  If \code{NULL}, names are derived from characters
 #'   3-5 from the right of the segmented file name, prefixed with \code{"T"}
@@ -273,7 +277,10 @@
 #'   dropped), and the first layer of a 2-layer image.  Thresholded images are
 #'   converted to grayscale with \code{rgb2gray()}; binary ones take root as
 #'   non-zero in every layer.  Set this if your files carry the segmentation in
-#'   one specific band.
+#'   one specific band, as in RootDetector output that shows roots in cyan
+#'   (layers 2 and 3); \code{seg_layer = 2} fits RootDetector images with white
+#'   or cyan roots alike.  A warning names the layers that hold pixels when no
+#'   pixel is non-zero in all of them.
 #'
 # --- Core metrics (on by default) ---
 #' @param calc_root_pixels Logical. Count \code{rootpx} (foreground pixels) and
@@ -660,7 +667,21 @@ root_depth_metrics <- function(
     # mask itself when there is one layer or all three carry the same mask.
     if (!do_bin) {
       on <- img > 0
-      if (terra::nlyr(on) == 3L) on <- on[[1]] & on[[2]] & on[[3]]
+      if (terra::nlyr(on) == 3L) {
+        all_on <- on[[1]] & on[[2]] & on[[3]]
+        # An empty mask next to filled layers means that roots are not white,
+        # and the zero counts that follow would look like a root-free scan.
+        if (terra::global(all_on, "sum", na.rm = TRUE)[[1]] == 0) {
+          filled <- which(terra::global(on, "sum", na.rm = TRUE)[[1]] > 0)
+          if (length(filled) > 0L)
+            warning(sprintf(
+              paste0("'%s': no pixel is on in all three layers, so no root was found, ",
+                     "but layer(s) %s hold pixels. Choose the root layer with ",
+                     "seg_layer, for example seg_layer = 2 for RootDetector output."),
+              label, paste(filled, collapse = ", ")), call. = FALSE)
+        }
+        on <- all_on
+      }
       return(on * 1)
     }
 
@@ -1185,7 +1206,8 @@ root_depth_metrics <- function(
       angles_map <- .safe("root direction map", {
         # A planar ramp along the columns: D8 compares neighbors, so only the
         # ramp's direction matters, and the angle is fixed upright so that a
-        # horizontal installation does not flatten it.
+        # horizontal installation does not flatten it. D8 runs downhill, so the
+        # ramp is negated below to send every pixel to its deeper neighbor.
         dem_flat <- create_depthmap(
           img           = im,
           geometry      = "window",
@@ -1196,7 +1218,7 @@ root_depth_metrics <- function(
         )
         terra::ext(dem_flat) <- terra::ext(im)
         dem_flat[im.skeleton != 1] <- NA
-        ang <- terra::terrain(dem_flat, v = "flowdir")
+        ang <- terra::terrain(-dem_flat, v = "flowdir")
         terra::subst(ang,
                      from = c(  0,  1,   2,   4,   8,  16,  32, 64, 128),
                      to   = c( NA, 90, 135, 180, 225, 270, 315,  0,  45))
@@ -1400,8 +1422,10 @@ root_depth_metrics <- function(
       
       if (do_angles && !is.null(angles_map) && !is.null(DepthMap)) {
         dd <- .safe("deep_drive (full image)", {
-          adm <- terra::t(terra::flip(DepthMap))
-          terra::ext(adm) <- terra::ext(angles_map)
+          # deep_drive() turns the depth map with t(flip()) before it compares.
+          # flip(t()) undoes that turn in advance, so that depth and angles meet
+          # on the image's own grid, whatever its shape.
+          adm <- terra::flip(terra::t(DepthMap))
           Rootopia::deep_drive(DepthMap = adm, AngleMap = angles_map, return = "all")
         })
         gg.full <- if (!is.null(dd)) dd$optimal_angle_map else NULL
@@ -1438,9 +1462,8 @@ root_depth_metrics <- function(
         # --- Landscape metrics -----------------------------------------------
         base_row <- if (do_landscape && length(lsm_names) > 0) {
           .safe(sprintf("landscape (depth=%g)", d), {
-            rs   <- root_scape_metrics(im.sl, metrics = lsm_names)
-            rs$depth <- d
-            wide <- tidyr::pivot_wider(rs, names_from = "metric", values_from = "value")
+            # One row per slice, one column per metric
+            wide <- as.data.frame(root_scape_metrics(im.sl, index_d = d, metrics = lsm_names))
             wide$object <- NULL
             for (m in setdiff(c("depth", stringr::str_sub(lsm_names, start = 7)), names(wide)))
               wide[[m]] <- NA_real_
@@ -1464,8 +1487,8 @@ root_depth_metrics <- function(
             rc_ <- tryCatch(Rootopia::tube_coloration(ri),  error = function(e) empty_col)
             pc_ <- tryCatch(Rootopia::tube_coloration(pi_), error = function(e) empty_col)
             list(
-              rc = dplyr::rename_with(rc_, ~ paste0(.x, "_root")),
-              pc = dplyr::rename_with(pc_, ~ paste0(.x, "_bg"))
+              rc = cbind(depth = d, dplyr::rename_with(rc_, ~ paste0(.x, "_root"))),
+              pc = cbind(depth = d, dplyr::rename_with(pc_, ~ paste0(.x, "_bg")))
             )
           })
           if (!is.null(cr)) { rc <- cr$rc; pc <- cr$pc }
@@ -1615,6 +1638,14 @@ root_depth_metrics <- function(
     return(invisible(NULL))
   }
   
+  # An image without color scan or without roots lacks the columns of those
+  # metrics; it gets them as NA, so that all images fit one table.
+  all_cols <- unique(unlist(lapply(valid, names)))
+  valid <- lapply(valid, function(x) {
+    x[setdiff(all_cols, names(x))] <- NA_real_
+    x[all_cols]
+  })
+
   root.frame <- array2DF(array(valid))
   root.frame$Var1    <- NULL
   root.frame$Plot    <- suppressWarnings(
@@ -1658,6 +1689,8 @@ root_depth_metrics <- function(
       # Which optional columns exist is a property of the whole frame, not of
       # each group, so it is settled once here rather than re-tested per group.
       has <- function(col) col %in% names(r)
+      # A bin without roots has no value per unit of root.
+      per_root <- function(x, density) ifelse(density > 0, x / density, NA_real_)
 
       r |>
         dplyr::group_by(Tube, depth) |>
@@ -1671,11 +1704,11 @@ root_depth_metrics <- function(
           # Joint entropy per unit root pixel density
           # (meaningful only when landscape metrics are available)
           ent_per_rootpx = if (calc_landscape_metrics && has("joinent"))
-            joinent / rootpx.density else NA_real_,
+            per_root(joinent, rootpx.density) else NA_real_,
 
           # Number of root patches per unit root pixel density
           patch_density_norm = if (has("np_density"))
-            np_density / rootpx.density else NA_real_,
+            per_root(np_density, rootpx.density) else NA_real_,
 
           # Mean within-bin diameter variance (averaged over any sub-grouping)
           mean.var.diameter = if (calc_diameter_stats && has("var.diameter"))

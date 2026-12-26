@@ -359,3 +359,14 @@ test_that("the default method is otsu, and threshold alone selects global", {
   expect_silent(image_threshold(r, threshold = 0.9, select_layer = 1,
                                 mask_layer = NULL))
 })
+
+# With more than about 93,000 pixels the product of the two class counts passes
+# the integer range, so the cut is checked on an image above that size.
+test_that("method = 'otsu' finds the cut between two populations in a large image", {
+  set.seed(4)
+  tray <- matrix(stats::rnorm(600 * 600, 220, 8), 600, 600)
+  truth <- matrix(FALSE, 600, 600); truth[, 290:310] <- TRUE
+  tray[truth] <- stats::rnorm(sum(truth), 90, 8)
+  bw <- expect_silent(image_threshold(terra::rast(tray), invert = TRUE, binary_01 = TRUE))
+  expect_identical(terra::as.matrix(bw, wide = TRUE) == 1, truth)
+})

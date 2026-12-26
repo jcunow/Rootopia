@@ -95,7 +95,7 @@ result <- root_depth_metrics(
 
 | Tier | Parameters | Why |
 |---|---|---|
-| **Set every time** | `dpi`, `insertion_angles`, `tube_diameter_cm`, `soil_starts`, `tube_names`, `depth_interval_cm`, `bin_round` | `insertion_angles` is **degrees from vertical**, in `[0, 90]` — 0 is an upright tube, 90 a horizontal one. `soil_starts` sets where depth zero is, in **centimeters**. |
+| **Set every time** | `dpi`, `insertion_angles`, `tube_diameter_cm`, `soil_starts`, `tube_names`, `depth_interval_cm`, `bin_round` | `insertion_angles` is **degrees from vertical**, in `[0, 90]` — 0 is an upright tube, 90 a horizontal one. `soil_starts` sets where depth zero is, in **centimeters straight down** from the top of the scan; a distance measured along the tube is multiplied by `cos(angle)` first. |
 | **Set for raw scans** | `binarize_threshold`, `dark_roots` | As above. |
 | **Usually worth setting** | `rotation_fixed_width`, `tube_center_offset`, `prune_spur_length_cm` | How much of the tube's curved edge to trim is a property of your scanner that no default can guess. `tube_center_offset` sets where the top of the tube falls across the image, as a fraction of the image height; leave it at `0.5` (tube top mid-image) unless your rotational reference differs. |
 | **Only for the metrics that use them** | `order_scheme`, `diam_weight`, `diameter_thresholds`, `diameter_quantiles`, the `calc_*` toggles | `calc_root_angles` and `calc_distribution_indices` earn their keep here, unlike on flatbed. |
@@ -107,7 +107,7 @@ result <- root_depth_metrics(
   tube_names           = meta$tube_id,
   insertion_angles     = meta$angle,          # degrees from VERTICAL
   tube_diameter_cm     = 7,
-  soil_starts          = meta$soil_cm,       # centimeters
+  soil_starts          = meta$soil_cm,       # vertical depth, centimeters
   dpi                  = 300,
   depth_interval_cm    = 5,
   bin_round            = "floor",             # honest 0–5, 5–10 bins
@@ -190,7 +190,7 @@ result <- root_depth_metrics(
   path_seg         = "scans/segmented/2022_02/",
   path_skl         = "scans/skeleton/2022_02/",
   insertion_angles = tube_meta$angle,       # degrees from vertical; 0 = upright tube
-  soil_starts      = tube_meta$soil_cm,     # centimeters from top of scan
+  soil_starts      = tube_meta$soil_cm,     # vertical depth of the soil surface, cm
   tube_names       = tube_meta$tube_id,     # e.g. "T042"
   session          = "2022_02",
   dpi              = 300

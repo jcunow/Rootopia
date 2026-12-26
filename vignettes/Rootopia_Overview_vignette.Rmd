@@ -585,8 +585,9 @@ the installation:
   a horizontal one.
 * `tube_thicc`: the tube diameter in centimeters.
 * `dpi`: the scan resolution, which converts pixels to centimeters.
-* `start_soil`: where the soil surface lies along the tube, in centimeters.
-  `estimate_soil_surface()` estimates it from the image.
+* `start_soil`: how deep the soil surface lies below the top of the scan, in
+  centimeters straight down. `estimate_soil_surface()` finds the surface as a
+  pixel position along the tube; `soil0 * 2.54 / dpi * cos(angle)` converts it.
 * `center_offset`: where the top of the tube lies in the image height, as a
   fraction of the circumference.
 

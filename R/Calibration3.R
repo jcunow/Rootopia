@@ -414,7 +414,12 @@ rotation_censor <- function(img, center_offset = 0, cut_buffer = 0.02,
 #' @param extra_rows Additional analysis rows
 #' @param select_layer Integer. Specifies which layer to use if the input is a multi-band image. Default is `NULL`.
 #' @param tape_quantile Brightness alignment quantile
-#' @return data.frame with soil surface and tape end positions
+#' @return data.frame with the pixel columns of the soil surface (\code{soil0})
+#'   and of the end of the tape (\code{tape.end}), both counted along the tube.
+#'   As \code{start_soil} of \code{\link{create_depthmap}} or
+#'   \code{soil_starts} of \code{\link{root_depth_metrics}} use
+#'   \code{soil0 * 2.54 / dpi * cos(angle * pi / 180)}, with the insertion angle
+#'   in degrees from vertical.
 #' @export
 #'
 #' @examples

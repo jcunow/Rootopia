@@ -420,3 +420,107 @@ test_that("a run where every image fails returns nothing rather than an empty fr
   expect_match(warns, "No images were processed successfully", all = FALSE)
   expect_null(res)
 })
+
+# ---- optional metric groups of the batch function -------------------------------
+
+# A folder with one segmented scan of parallel roots along the columns, 90 x 140.
+one_scan_folder <- function(img = NULL) {
+  if (is.null(img)) {
+    img <- matrix(0, 90, 140)
+    for (r in c(15, 40, 65)) img[r:(r + 3), 12:128] <- 1
+  }
+  dir <- tempfile("scans"); dir.create(dir)
+  png::writePNG(img, file.path(dir, "a_T001.png"))
+  dir
+}
+
+test_that("requested landscape and color metrics reach the batch table", {
+  skip_if_not_installed("terra"); skip_if_not_installed("png")
+  skip_if_not_installed("landscapemetrics")
+  seg <- one_scan_folder()
+  roots <- png::readPNG(file.path(seg, "a_T001.png")) > 0.5
+  # Roots (200, 150, 100), soil (60, 40, 20)
+  col <- array(c(ifelse(roots, 200, 60), ifelse(roots, 150, 40), ifelse(roots, 100, 20)), c(dim(roots), 3)) / 255
+  rgb <- one_scan_folder(col)
+
+  run <- function(..., bin = 1) suppressMessages(suppressWarnings(root_depth_metrics(
+    path_seg = seg, path_rgb = rgb, dpi = 150, geometry = "window", tube_names = "T001",
+    depth_interval_cm = bin, verbose = FALSE, ...)))
+  res <- run(calc_landscape_metrics = TRUE, calc_color_metrics = TRUE)
+  expect_true(all(c("enn_mn", "joinent", "relmutinf", "np", "contag", "np_density",
+                    "red_root", "green_root", "red_bg", "hue_bg") %in% names(res)))
+  expect_true(all(is.finite(res$np)))
+  expect_equal(res$red_root, rep(200, nrow(res)), tolerance = 0.01)
+  expect_equal(res$blue_bg, rep(20, nrow(res)), tolerance = 0.01)
+
+  # The values are those of root_scape_metrics() for the same pixels.
+  whole <- run(calc_landscape_metrics = TRUE, bin = NULL)
+  own <- suppressWarnings(root_scape_metrics(terra::rast(roots * 1), metrics = c("lsm_l_np", "lsm_l_contag")))
+  expect_equal(c(whole$np, whole$contag), c(own$np, own$contag))
+
+  # A bin without roots has no value per unit of root, and never an infinite one.
+  half <- matrix(0, 90, 140); half[40:43, 12:50] <- 1
+  seg <- one_scan_folder(half)
+  gaps <- run(calc_landscape_metrics = TRUE)
+  expect_true(any(gaps$rootpx == 0))
+  expect_equal(is.na(gaps$patch_density_norm), gaps$rootpx == 0)
+  expect_false(any(is.infinite(gaps$ent_per_rootpx)))
+
+  # Without the arguments the columns stay away.
+  expect_false(any(c("np", "red_root") %in% names(run())))
+})
+
+test_that("an image without a color scan keeps its row in a color run", {
+  skip_if_not_installed("terra"); skip_if_not_installed("png")
+  seg <- one_scan_folder()
+  file.copy(file.path(seg, "a_T001.png"), file.path(seg, "b_T002.png"))
+  rgb <- one_scan_folder(array(0.5, c(90, 140, 3)))
+  res <- suppressMessages(suppressWarnings(root_depth_metrics(
+    path_seg = seg, path_rgb = rgb, dpi = 150, geometry = "window", tube_names = c("T001", "T002"),
+    depth_interval_cm = NULL, calc_color_metrics = TRUE, verbose = FALSE)))
+  expect_equal(res$Tube, c("T001", "T002"))
+  expect_equal(is.na(res$red_root), c(FALSE, TRUE))
+  expect_equal(res$rootlength[1], res$rootlength[2])
+})
+
+test_that("root angles work on rectangular images and agree with deep_drive()", {
+  skip_if_not_installed("terra"); skip_if_not_installed("png")
+  run <- function(seg, ...) suppressMessages(suppressWarnings(root_depth_metrics(
+    path_seg = seg, dpi = 150, tube_names = "T001", depth_interval_cm = NULL,
+    calc_root_angles = TRUE, verbose = FALSE, ...)))
+
+  # Roots along the depth axis follow the steepest descent.
+  along <- one_scan_folder()
+  res <- run(along, geometry = "window")
+  expect_gt(res$deep_drive, 0.95)
+  expect_lt(res$mean.steepness.angle, 5)
+
+  # Roots at 45 degrees in the image do not, and are 45 degrees off.
+  m <- matrix(0, 90, 140)
+  for (c0 in c(10, 50)) for (i in 0:60) m[15 + i, c0 + i + 0:3] <- 1
+  slanted <- run(one_scan_folder(m), geometry = "window")
+  expect_lt(slanted$deep_drive, 0.1)
+  expect_equal(slanted$mean.steepness.angle, 90 * sin(pi / 4), tolerance = 0.05)
+
+  # On a tube whose top lies off the image center, the depth map must keep its
+  # orientation: roots near the top row run straight down, those far from it do not.
+  top <- matrix(0, 90, 140); top[20:23, 12:128] <- 1
+  far <- top[90:1, ]
+  tube <- function(m) run(one_scan_folder(m), insertion_angles = 45, tube_diameter_cm = 1.2,
+                          tube_center_offset = 20 / 90)
+  expect_gt(tube(top)$deep_drive, 0.9)
+  expect_lt(tube(far)$deep_drive, 0.1)
+})
+
+test_that("roots that are not white are named instead of silently counted as zero", {
+  skip_if_not_installed("terra"); skip_if_not_installed("png")
+  m <- matrix(0, 90, 140); m[40:43, 12:128] <- 1
+  tape <- matrix(0, 90, 140); tape[, 1:5] <- 1
+  cyan <- one_scan_folder(array(c(tape, m, m), c(90, 140, 3)))     # RootDetector, tape red
+  run <- function(...) suppressMessages(root_depth_metrics(
+    path_seg = cyan, dpi = 150, geometry = "window", tube_names = "T001",
+    depth_interval_cm = NULL, verbose = FALSE, ...))
+  expect_warning(none <- run(), "layer\\(s\\) 1, 2, 3 hold pixels.*seg_layer = 2")
+  expect_equal(none$rootpx, 0)
+  expect_equal(suppressWarnings(run(seg_layer = 2))$rootpx, sum(m))
+})

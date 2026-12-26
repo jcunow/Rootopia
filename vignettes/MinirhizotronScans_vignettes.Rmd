@@ -176,7 +176,7 @@ the curvature of cylindrical tubes.
 | `tube_thicc` | Inner tube diameter in cm (typically 4.4 or 7 cm) |
 | `angle_from_vertical` | Insertion angle from **vertical** in degrees, in `[0, 90]`; `0` is an upright tube, `90` a horizontal one. A tube installed at the common 30–45° from vertical is 30–45° here — the number field notes record. |
 | `dpi` | Scanner resolution |
-| `start_soil` | Depth offset in cm — shifts the zero point. Provide from field calibration data. |
+| `start_soil` | Vertical depth of the soil surface below the top of the scan, in cm. Provide from field calibration data; multiply a distance measured along the tube by `cos(angle)`. |
 | `center_offset` | Where the top of the tube sits across the image height, as a fraction of that height (0–1). 0 = first row, 0.5 = halfway down, 1 = last row. |
 
 ```{r fig.alt="Depth map in centimeters, shading from shallow at one end to deep at the other."}

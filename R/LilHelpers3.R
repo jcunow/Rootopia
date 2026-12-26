@@ -466,7 +466,8 @@ circular_mean <- function(angles, input_units = "degrees", output_units = "degre
 .otsu_cut <- function(x, nbins = 256L) {
   x  <- x[is.finite(x)]
   br <- seq(min(x), max(x), length.out = nbins + 1L)
-  h  <- tabulate(findInterval(x, br, rightmost.closed = TRUE), nbins)
+  # Double, not integer: w0 * w1 passes 2^31 from about 93,000 pixels on.
+  h  <- as.numeric(tabulate(findInterval(x, br, rightmost.closed = TRUE), nbins))
   mid <- (br[-1L] + br[-length(br)]) / 2
   w0 <- cumsum(h); w1 <- sum(h) - w0
   m0 <- cumsum(h * mid) / w0

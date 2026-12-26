@@ -141,16 +141,20 @@ Supplying this argument switches the run to minirhizotron geometry unless
 \code{geometry} says otherwise (see \strong{Geometry}).  Default
 \code{NULL} (flatbed).}
 
-\item{soil_starts}{Numeric. Depth offset in \strong{centimeters}, passed to
+\item{soil_starts}{Numeric. \strong{Vertical} depth of the soil surface
+below the top of the scan, in \strong{centimeters}, passed to
 \code{create_depthmap()} as \code{start_soil} and subtracted from every
 depth, so it sets where depth zero sits.  A positive value moves the zero
 point deeper into the scan, which is what you want when the top of the
 image is above the soil surface.  One value, or one per image.  Default
 \code{0}, which reads depths relative to the top of the scan.
 
+A distance measured \emph{along the tube} has to be multiplied by
+\code{cos(insertion_angles * pi / 180)} first, because depth runs straight
+down and the tube does not; at 45 degrees that factor is 0.71.
 \code{estimate_soil_surface()} reports the soil line as a \strong{pixel}
-position along the depth axis, so convert before passing it here:
-\code{soil_starts = soil0 * 2.54 / dpi}.}
+position along the tube, so convert before passing it here:
+\code{soil_starts = soil0 * 2.54 / dpi * cos(insertion_angles * pi / 180)}.}
 
 \item{tube_names}{Character or \code{NULL}. Sample/tube identifiers added as
 the \code{Tube} column.  If \code{NULL}, names are derived from characters
@@ -249,7 +253,10 @@ as is, the first three layers of a 3- or 4-layer image (any alpha band is
 dropped), and the first layer of a 2-layer image.  Thresholded images are
 converted to grayscale with \code{rgb2gray()}; binary ones take root as
 non-zero in every layer.  Set this if your files carry the segmentation in
-one specific band.}
+one specific band, as in RootDetector output that shows roots in cyan
+(layers 2 and 3); \code{seg_layer = 2} fits RootDetector images with white
+or cyan roots alike.  A warning names the layers that hold pixels when no
+pixel is non-zero in all of them.}
 
 \item{clean_fill_holes_upto}{Numeric. Largest enclosed background hole that
 gets filled before anything is measured; anything bigger is left alone.
