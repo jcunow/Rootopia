@@ -318,3 +318,44 @@ test_that("invert is validated and is ignored by deblur", {
                                  deblur = TRUE, invert = TRUE),
                  "not used when deblur")
 })
+
+
+# image_threshold, Otsu mode. Dark roots on a bright tray: two pixel
+# populations, so the histogram cut falls between them and invert = TRUE keeps
+# the dark side. A uniform shift of the whole scan moves the cut with it.
+test_that("method = 'otsu' separates two populations and follows a brightness shift", {
+  set.seed(3)
+  tray <- matrix(stats::rnorm(100 * 100, 220, 8), 100, 100)
+  truth <- matrix(FALSE, 100, 100); truth[, 48:52] <- TRUE; truth[30:33, ] <- TRUE
+  tray[truth] <- stats::rnorm(sum(truth), 90, 8)
+
+  bw <- image_threshold(terra::rast(tray), method = "otsu", invert = TRUE, binary_01 = TRUE)
+  expect_identical(terra::as.matrix(bw, wide = TRUE) == 1, truth)
+
+  darker <- image_threshold(terra::rast(tray - 60), method = "otsu", invert = TRUE,
+                            binary_01 = TRUE)
+  expect_identical(terra::as.matrix(darker, wide = TRUE) == 1, truth)
+})
+
+test_that("method = 'otsu' says that `threshold` is not used", {
+  m <- matrix(c(rep(10, 50), rep(200, 50)), 10, 10)
+  expect_warning(image_threshold(terra::rast(m), method = "otsu", threshold = 0.3),
+                 "not used")
+})
+
+# Otsu is the default; a threshold given without a method is a fixed global cut.
+test_that("the default method is otsu, and threshold alone selects global", {
+  set.seed(4)
+  m <- matrix(stats::rnorm(60 * 60, 50, 5), 60, 60); m[, 28:32] <- 200
+  r <- terra::rast(m)
+  same <- function(a, b) identical(terra::values(a), terra::values(b))
+  expect_true(same(image_threshold(r, select_layer = 1, mask_layer = NULL),
+                   image_threshold(r, method = "otsu", select_layer = 1,
+                                   mask_layer = NULL)))
+  expect_true(same(image_threshold(r, threshold = 0.9, select_layer = 1,
+                                   mask_layer = NULL),
+                   image_threshold(r, threshold = 0.9, method = "global",
+                                   select_layer = 1, mask_layer = NULL)))
+  expect_silent(image_threshold(r, threshold = 0.9, select_layer = 1,
+                                mask_layer = NULL))
+})

@@ -79,16 +79,77 @@ fill_holes <- function(img, max_size = NULL) {
 #'   border are never removed (they are assumed to be roots leaving the frame).
 #'   If `FALSE` (default), border-touching regions are subject to the same
 #'   `max_size` test as any other region, so edge specks are removed too.
+#' @param keep_elongated Logical. If `TRUE`, a region up to `max_size` is
+#'   removed only when it is compact (elongation at most 3), so short root
+#'   fragments survive. See \code{\link{clean_image}}.
+#' @param drop_blobs_upto_fill,blob_min_size A region of at least
+#'   `blob_min_size` pixels is removed when its fill is at or below
+#'   `drop_blobs_upto_fill`. `NULL` (default) switches the test off.
 #' @return The matrix with objects removed.
 #' @keywords internal
-remove_small_objects <- function(img, max_size = NULL, protect_border = FALSE) {
-  if (is.null(max_size)) return(img)
+remove_small_objects <- function(img, max_size = NULL, protect_border = FALSE,
+                                 keep_elongated = FALSE,
+                                 drop_blobs_upto_fill = NULL, blob_min_size = 100) {
+  if (is.null(max_size) && is.null(drop_blobs_upto_fill)) return(img)
   lab <- .label_regions((img > 0) * 1, directions = 8)
   if (protect_border) lab[lab %in% .border_labels(lab)] <- NA
-  sizes <- table(lab)
-  drop  <- as.integer(names(sizes)[sizes <= max_size])
-  img[!is.na(lab) & lab %in% drop] <- 0
+  if (all(is.na(lab))) return(img)
+  shp <- .component_shape(lab, need_fill = !is.null(drop_blobs_upto_fill))
+  drop <- rep(FALSE, nrow(shp))
+  if (!is.null(max_size))
+    drop <- shp$area <= max_size & (!keep_elongated | shp$elongation <= 3)
+  if (!is.null(drop_blobs_upto_fill))
+    drop <- drop | (shp$area >= blob_min_size & shp$fill <= drop_blobs_upto_fill)
+  img[!is.na(lab) & lab %in% shp$id[drop]] <- 0
   img
+}
+
+#' Area and shape of every labeled region
+#'
+#' One row per label in `lab` (NA is background):
+#' \itemize{
+#'   \item `area` -- pixels.
+#'   \item `elongation` -- \eqn{\sqrt{\lambda_1/\lambda_2}}, the ratio of the
+#'     principal axes of the region's pixel cloud from its second moments,
+#'     each pixel counted as a unit square. A disk is 1. For a thin straight
+#'     rod it reads about 10\% below the length-to-width ratio, so the cut of 3
+#'     in `keep_elongated` keeps rods longer than about 3.5 times their width.
+#'     A branched or crossing root system reads as round, so the measure only
+#'     means something for small regions.
+#'   \item `fill` -- area over \eqn{\pi r^2}, with \eqn{r} the largest
+#'     distance-transform value in the region (the radius of its widest
+#'     point). A disk is about 1 and an oval its axis ratio; a root of any
+#'     shape, straight, curved or branched, is long compared with its widest
+#'     point and lies far above 1.
+#' }
+#' @param lab Integer label matrix, NA outside regions.
+#' @param need_fill Compute `fill` (one distance transform); otherwise NA.
+#' @keywords internal
+#' @noRd
+.component_shape <- function(lab, need_fill = TRUE) {
+  idx <- which(!is.na(lab))
+  ids <- sort(unique(lab[idx]))
+  id  <- match(lab[idx], ids)                # 1..n, so tabulate() and rowsum() align
+  n   <- length(ids)
+  # double, not integer: sums of r * c over a large region pass 2^31
+  r <- as.numeric((idx - 1L) %% nrow(lab) + 1L)
+  c <- as.numeric((idx - 1L) %/% nrow(lab) + 1L)
+  area <- tabulate(id, n)
+  mr  <- rowsum(r, id)[, 1] / area
+  mc  <- rowsum(c, id)[, 1] / area
+  vrr <- rowsum(r^2, id)[, 1] / area - mr^2
+  vcc <- rowsum(c^2, id)[, 1] / area - mc^2
+  vrc <- rowsum(r * c, id)[, 1] / area - mr * mc
+  half <- (vrr + vcc) / 2
+  disc <- sqrt(((vrr - vcc) / 2)^2 + vrc^2)
+  l1 <- half + disc + 1 / 12                 # +1/12: a pixel is a unit square
+  l2 <- pmax(half - disc + 1 / 12, 1 / 12)
+  fill <- rep(NA_real_, n)
+  if (need_fill) {
+    DT <- .distance_transform_edt((!is.na(lab)) * 1)
+    fill <- area / (pi * as.numeric(tapply(DT[idx], id, max))^2)
+  }
+  data.frame(id = ids, area = area, elongation = sqrt(l1 / l2), fill = fill)
 }
 
 
@@ -300,6 +361,27 @@ smooth_root_edges <- function(img,
 #' (`NULL`, `NULL`, `edge_smooth = FALSE`) the image is binarized and returned
 #' otherwise unchanged.
 #'
+#' @section Cleaning by shape:
+#' Size alone removes short root fragments along with specks, and keeps large
+#' compact blobs such as air bubbles, soil grains or label corners. Two
+#' optional shape tests, both off by default, address this:
+#' \itemize{
+#'   \item `keep_elongated = TRUE` spares an object up to `drop_objects_upto`
+#'     when its elongation exceeds 3. Elongation is the ratio of the principal
+#'     axes of the object's pixel cloud; a disk is 1, and a straight fragment
+#'     reads about 10\% below its length-to-width ratio, so fragments longer
+#'     than about 3.5 times their width are kept.
+#'   \item `drop_blobs_upto_fill` removes objects of at least `blob_min_size`
+#'     whose fill is at or below the given value. Fill is the object's area
+#'     over \eqn{\pi r^2}, with \eqn{r} the radius of its widest point (the
+#'     largest distance-transform value). A disk has a fill of about 1 and an
+#'     oval its axis ratio, whereas a root, straight or branched, is long
+#'     compared with its widest point and lies far above 1. A value of 3
+#'     removes disks and ovals up to about 3:1.
+#' }
+#' Both tests apply to objects only, not to holes, and respect
+#' `protect_border`.
+#'
 #' @section Why clean before skeletonization:
 #' `skeletonize_image()` thins the mask to a one-pixel line (Zhang-Suen
 #' thinning). Thinning keeps the topology of the mask, so a small hole inside a
@@ -337,8 +419,18 @@ smooth_root_edges <- function(img,
 #' @param drop_objects_upto Largest foreground blob that gets deleted;
 #'   anything bigger is kept.  `NULL` (default) deletes nothing; `Inf` deletes
 #'   every blob, roots included.  Units are set by `size_unit`.
-#' @param size_unit Unit of the two thresholds above: `"px"` (default, pixel
-#'   count) or `"mm2"` (square millimeters, which requires `dpi`).
+#' @param keep_elongated Logical. If `TRUE`, objects up to
+#'   `drop_objects_upto` are deleted only when compact (elongation at most 3),
+#'   so short root fragments are kept. Default `FALSE`. See **Cleaning by
+#'   shape**.
+#' @param drop_blobs_upto_fill Number or `NULL` (default, off). Objects of at
+#'   least `blob_min_size` whose fill is at or below this value are deleted,
+#'   e.g. 3. See **Cleaning by shape**.
+#' @param blob_min_size Smallest object the fill test applies to. Default
+#'   `100`. Units are set by `size_unit`.
+#' @param size_unit Unit of `fill_holes_upto`, `drop_objects_upto` and
+#'   `blob_min_size`: `"px"` (default, pixel count) or `"mm2"` (square
+#'   millimeters, which requires `dpi`).
 #' @param dpi Scan resolution, required when `size_unit = "mm2"` and ignored
 #'   otherwise.
 #' @param max_hole_size,max_artifact_size Deprecated names for
@@ -409,7 +501,10 @@ clean_image <- function(img,
                          output_format     = "spatrast",
                          report            = FALSE,
                          max_hole_size     = NULL,
-                         max_artifact_size = NULL) {
+                         max_artifact_size = NULL,
+                         keep_elongated    = FALSE,
+                         drop_blobs_upto_fill = NULL,
+                         blob_min_size     = 100) {
 
   output_format <- match.arg(output_format, c("spatrast", "cimg", "matrix"))
   size_unit     <- match.arg(size_unit)
@@ -435,6 +530,7 @@ clean_image <- function(img,
     px_per_mm2 <- (dpi / 25.4)^2
     if (!is.null(fill_holes_upto))   fill_holes_upto   <- fill_holes_upto   * px_per_mm2
     if (!is.null(drop_objects_upto)) drop_objects_upto <- drop_objects_upto * px_per_mm2
+    blob_min_size <- blob_min_size * px_per_mm2
   }
 
   # (H, W) for one layer, (H, W, C) for several; each layer is cleaned on its own.
@@ -447,7 +543,10 @@ clean_image <- function(img,
 
   clean_layer <- function(m) {
     m <- fill_holes(m, fill_holes_upto)
-    remove_small_objects(m, drop_objects_upto, protect_border = protect_border)
+    remove_small_objects(m, drop_objects_upto, protect_border = protect_border,
+                         keep_elongated = keep_elongated,
+                         drop_blobs_upto_fill = drop_blobs_upto_fill,
+                         blob_min_size = blob_min_size)
   }
   if (length(dim(arr)) > 2) {
     for (k in seq_len(dim(arr)[3])) arr[, , k] <- clean_layer(arr[, , k])

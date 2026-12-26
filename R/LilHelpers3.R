@@ -460,11 +460,29 @@ circular_mean <- function(angles, input_units = "degrees", output_units = "degre
 }
 
 
+# Otsu's cut on a 256-bin histogram: the upper edge of the bin that maximizes
+# the between-class variance w0 * w1 * (m0 - m1)^2. The cut is resolved to
+# 1/256 of the value range.
+.otsu_cut <- function(x, nbins = 256L) {
+  x  <- x[is.finite(x)]
+  br <- seq(min(x), max(x), length.out = nbins + 1L)
+  h  <- tabulate(findInterval(x, br, rightmost.closed = TRUE), nbins)
+  mid <- (br[-1L] + br[-length(br)]) / 2
+  w0 <- cumsum(h); w1 <- sum(h) - w0
+  m0 <- cumsum(h * mid) / w0
+  m1 <- (sum(h * mid) - cumsum(h * mid)) / w1
+  br[which.max(w0 * w1 * (m0 - m1)^2) + 1L]
+}
+
+
 #' Threshold or deblur an image to binarize features
 #'
-#' Turns a grayscale image into a binary one, either against a single
-#' image-wide level (\code{method = "global"}) or against the local
-#' brightness around each pixel (\code{method = "adaptive"}). A separate
+#' Turns a grayscale image into a binary one, either against a level read
+#' from the image's own histogram (\code{method = "otsu"}, the default),
+#' against a single image-wide fraction of the maximum
+#' (\code{method = "global"}) or against the local brightness around each
+#' pixel (\code{method = "adaptive"}). Giving \code{threshold} without
+#' \code{method} selects the global method. A separate
 #' \code{deblur = TRUE} mode instead separates two layers of a segmented
 #' image.
 #'
@@ -473,6 +491,19 @@ circular_mean <- function(angles, input_units = "degrees", output_units = "degre
 #' brightest value in the image. One level for the whole image, so it only
 #' works when the illumination is even: a flatbed scan with a bright center
 #' and dark corners has no single level that is right everywhere.
+#'
+#' @section Otsu thresholding:
+#' The level is chosen from the image itself: the pixel values are binned into
+#' a 256-bin histogram, and the cut is the bin edge that maximizes the
+#' between-class variance \eqn{w_0 w_1 (m_0 - m_1)^2}, where \eqn{w} are the
+#' pixel counts and \eqn{m} the mean values on either side (Otsu 1979).
+#' \code{threshold} is not used. The method assumes two populations of pixel
+#' values, root and background, and like the global method it applies one
+#' level to the whole image. It suits a flatbed scan, where the tray is one
+#' even population, and it follows a scan-to-scan shift in brightness without
+#' retuning. On soil images, where the background is itself several
+#' populations, the cut falls between soil types as readily as between root
+#' and soil.
 #'
 #' @section Adaptive thresholding:
 #' A pixel is foreground when it is at least \code{adaptive_k} times the mean
@@ -506,18 +537,16 @@ circular_mean <- function(angles, input_units = "degrees", output_units = "degre
 #' costs little, because the local mean is computed as two 1-D passes and so
 #' scales with the window side rather than its square.
 #'
-#' @section What neither method can do:
-#' Both methods mark pixels that are \emph{brighter} than a reference, so they
-#' separate bright features on a darker background and nothing else. Where root
-#' and soil are about equally bright, the useful range for \code{adaptive_k}
-#' closes: the margin the background noise demands is larger than the
-#' root-to-background contrast allows, and no setting works. The bundled
-#' minirhizotron scan is such an image -- scored against the segmentation
-#' shipped with it, its roots are not reliably brighter than the surrounding
-#' soil, and the soil's own texture varies more than root differs from soil.
-#' That is a property of the image rather than of the implementation, and
-#' tuning does not rescue it. Scans like it need a trained segmenter such as
-#' RootDetector, whose binary output the rest of Rootopia reads directly.
+#' @section What no method can do:
+#' Every method marks pixels on one side of a reference brightness -- brighter,
+#' or darker with \code{invert = TRUE} -- so it separates features that differ
+#' in brightness from their background and nothing else. Where root and soil
+#' are about equally bright, Otsu's histogram has no second population to find,
+#' and the useful range for \code{adaptive_k} closes: the margin the background noise demands is larger than the
+#' root-to-background contrast allows, and no setting works. That is a
+#' property of the image rather than of the implementation, and tuning does not
+#' rescue it. Such scans need a trained segmenter such as RootDetector, whose
+#' binary output the rest of Rootopia reads directly.
 #'
 #' @section Deblurring:
 #' \code{deblur = TRUE} ignores \code{method}. It subtracts
@@ -526,11 +555,13 @@ circular_mean <- function(angles, input_units = "degrees", output_units = "degre
 #' in-focus structure from an out-of-focus halo in a two-layer segmented image.
 #'
 #' @param img SpatRaster object.
-#' @param threshold Fraction of the global maximum, between 0 and 1, used by
-#'   \code{method = "global"} and by \code{deblur = TRUE}. Not used by
-#'   \code{method = "adaptive"}, which takes \code{adaptive_k} instead.
-#' @param method \code{"global"} or \code{"adaptive"}. Ignored when
-#'   \code{deblur = TRUE}.
+#' @param threshold NULL or a fraction of the global maximum, between 0 and 1,
+#'   used by \code{method = "global"} and by \code{deblur = TRUE}; NULL means
+#'   0.4 there. Not used by \code{method = "adaptive"}, which takes
+#'   \code{adaptive_k} instead, nor by \code{method = "otsu"}. A threshold
+#'   given while \code{method} is left out selects \code{method = "global"}.
+#' @param method \code{"otsu"} (the default), \code{"global"} or
+#'   \code{"adaptive"}. Ignored when \code{deblur = TRUE}.
 #' @param adaptive_k Multiple of the local mean a pixel must reach to count as
 #'   foreground, for \code{method = "adaptive"} only. Must be above 1 for the
 #'   method to separate anything; see the section above.
@@ -543,8 +574,9 @@ circular_mean <- function(angles, input_units = "degrees", output_units = "degre
 #'   one result goes into every layer.
 #' @param mask_layer Integer or NULL. A layer that keeps its own result
 #'   instead of receiving \code{select_layer}'s: it is thresholded on its own
-#'   pixel values and against its own level (its own maximum, or its own local
-#'   mean for \code{method = "adaptive"}). It excludes no pixels. The default
+#'   pixel values and against its own level (its own maximum, its own Otsu cut
+#'   for \code{method = "otsu"}, or its own local mean for
+#'   \code{method = "adaptive"}). It excludes no pixels. The default
 #'   1 suits RootDetector output, where layer 1 marks foreign objects such as
 #'   tape and layer 2 the roots, so the tape stays in its own layer after
 #'   thresholding. NULL treats every layer alike.
@@ -562,12 +594,22 @@ circular_mean <- function(angles, input_units = "degrees", output_units = "degre
 #'   thresholding.
 #'
 #' @return SpatRaster object.
+#' @references Otsu, N. (1979). A threshold selection method from gray-level
+#'   histograms. \emph{IEEE Transactions on Systems, Man, and Cybernetics},
+#'   9(1), 62--66. \doi{10.1109/TSMC.1979.4310076}
 #' @export
 #'
 #' @examples
-#' img = terra::rast(seg_Oulanka2023_Session03_T067)
+#' img <- terra::rast(seg_Oulanka2024_Session03_T054)
 #' image_threshold(img, threshold = 0.3, method = "global")
 #' image_threshold(img, threshold = 0.4, select_layer = 2, mask_layer = 1, deblur = TRUE)
+#'
+#' # Otsu: the cut is read from the histogram, so no threshold is given.
+#' # Dark roots on a bright tray need invert = TRUE.
+#' tray <- matrix(stats::rnorm(100 * 100, 220, 8), 100, 100)
+#' tray[, 48:52] <- stats::rnorm(500, 90, 8)
+#' bw <- image_threshold(terra::rast(tray), method = "otsu", invert = TRUE,
+#'                       binary_01 = TRUE)
 #'
 #' # Adaptive thresholding, on a small image that meets both conditions above:
 #' # the background falls from 0.40 to 0.11 across the frame, a 3.6-fold range
@@ -579,18 +621,26 @@ circular_mean <- function(angles, input_units = "degrees", output_units = "degre
 #' bw <- image_threshold(terra::rast(m), method = "adaptive",
 #'                       adaptive_k = 1.15, window_size = 31, binary_01 = TRUE)
 #' terra::plot(bw)
-image_threshold <- function(img, threshold = 0.4, method = "global",
+image_threshold <- function(img, threshold = NULL, method = "otsu",
                             adaptive_k = 1.15, window_size = 51,
                             select_layer = 2, mask_layer = 1, binary_01 = FALSE,
                             deblur = FALSE, invert = FALSE) {
+  # A threshold given without a method asks for that fixed cut, so
+  # image_threshold(img, threshold = 0.3) thresholds globally.
+  if (missing(method) && !is.null(threshold)) method <- "global"
   method   <- tolower(as.character(method)[1])
   adaptive <- !isTRUE(deblur) && identical(method, "adaptive")
   # `threshold` is a fraction of the global maximum and `adaptive_k` a multiple
   # of the local mean, so neither stands in for the other; saying so beats
   # ignoring a supplied value in silence.
-  if (adaptive && !missing(threshold))
+  if (adaptive && !is.null(threshold))
     warning("`threshold` is not used when method = \"adaptive\"; the local ",
             "multiplier is `adaptive_k`.", call. = FALSE)
+  if (!isTRUE(deblur) && identical(method, "otsu") && !is.null(threshold))
+    warning("`threshold` is not used when method = \"otsu\"; the cut is read ",
+            "from the histogram.", call. = FALSE)
+  # The global method and deblurring need a fraction; 0.4 is their default.
+  if (is.null(threshold)) threshold <- 0.4
   if (!is.logical(invert) || length(invert) != 1L || is.na(invert))
     stop("`invert` must be TRUE or FALSE.", call. = FALSE)
   if (isTRUE(deblur) && isTRUE(invert))
@@ -672,6 +722,8 @@ image_threshold <- function(img, threshold = 0.4, method = "global",
     
     if (identical(method, "global")) {
       threshold_mask <- keep(layer_to_process, mx * threshold)
+    } else if (identical(method, "otsu")) {
+      threshold_mask <- keep(layer_to_process, .otsu_cut(terra::values(layer_to_process)))
     } else if (adaptive) {
       if (!is.numeric(window_size) || length(window_size) != 1L ||
           !is.finite(window_size) || window_size < 3 || window_size %% 2 == 0) {
@@ -694,7 +746,7 @@ image_threshold <- function(img, threshold = 0.4, method = "global",
       local_mean <- .box_mean(layer_to_process, window_size)
       threshold_mask <- keep(layer_to_process, by_k(local_mean))
     } else {
-      stop("method must be 'global' or 'adaptive'")
+      stop("method must be 'global', 'otsu' or 'adaptive'")
     }
     
     # Apply threshold to layers
@@ -705,6 +757,9 @@ image_threshold <- function(img, threshold = 0.4, method = "global",
           if (adaptive) {
             mask_mean <- .box_mean(mask_layer_data, window_size)
             img2[[i]] <- keep(mask_layer_data, by_k(mask_mean)) * output_value
+          } else if (identical(method, "otsu")) {
+            img2[[i]] <- keep(mask_layer_data,
+                              .otsu_cut(terra::values(mask_layer_data))) * output_value
           } else {
             mask_mx <- terra::global(mask_layer_data, "max", na.rm = TRUE)[[1]]
             img2[[i]] <- keep(mask_layer_data, mask_mx * threshold) * output_value
