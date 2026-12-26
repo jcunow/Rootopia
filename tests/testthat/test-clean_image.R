@@ -173,3 +173,35 @@ test_that("report_image_components counts root objects and enclosed holes only",
   expect_equal(sort(out$objects), c(2L, 63L))
   expect_equal(out$holes, 1L)
 })
+
+
+# Shape tests in remove_small_objects(): a short straight fragment, a round
+# speck, a large round blob and a long root, each of known shape.
+shape_scene <- function() {
+  m <- matrix(0, 200, 200)
+  m[20:22, 20:40] <- 1                                  # fragment 3 x 21, area 63
+  m[60:64, 60:64] <- 1                                  # speck 5 x 5, area 25
+  m[(row(m) - 120)^2 + (col(m) - 120)^2 <= 81] <- 1     # blob, radius 9
+  m[150:153, 10:190] <- 1                               # root 4 x 181
+  m
+}
+
+test_that("keep_elongated spares a short fragment that size alone removes", {
+  skip_if_not_installed("imager")
+  m <- shape_scene()
+  size_only <- remove_small_objects(m, max_size = 100)
+  shaped    <- remove_small_objects(m, max_size = 100, keep_elongated = TRUE)
+  expect_equal(sum(size_only[20:22, 20:40]), 0)          # fragment gone
+  expect_equal(sum(shaped[20:22, 20:40]), 63)            # fragment kept
+  expect_equal(sum(shaped[60:64, 60:64]), 0)             # speck gone either way
+})
+
+test_that("drop_blobs_upto_fill removes a round blob and keeps the root", {
+  skip_if_not_installed("imager")
+  m <- shape_scene()
+  out <- remove_small_objects(m, max_size = NULL, drop_blobs_upto_fill = 3)
+  expect_equal(sum(out[110:130, 110:130]), 0)            # blob gone
+  expect_equal(sum(out[150:153, ]), 4 * 181)             # root kept
+  expect_equal(sum(out[20:22, 20:40]), 63)               # below blob_min_size
+  expect_identical(remove_small_objects(m), m)           # defaults leave it alone
+})
