@@ -19,10 +19,10 @@ test_that("branch_order_map returns the documented object", {
   expect_true(all(c("tip_order", "root_order", "branch_order") %in% names(res$edges)))
 })
 
-test_that("the edge table carries all four order columns and the 1.1.0 copies", {
+test_that("the edge table carries all five order columns and the 1.1.0 copies", {
   res <- make_order_map()
   et  <- res$edges
-  expect_true(all(c("order_from_tip", "strahler_order",
+  expect_true(all(c("order_from_tip", "strahler_order", "topological_order",
                     "root_max_order_from_tip", "order_from_base") %in% names(et)))
   expect_equal(et$tip_order,    et$order_from_tip)
   expect_equal(et$root_order,   et$root_max_order_from_tip)

@@ -386,8 +386,8 @@ build_edge_table <- function(segs, DT, node_xy = attr(segs, "node_xy")) {
 
 
 # Each order column has a current name and a deprecated alias. The current
-# name says what the number counts over: `order_from_tip` and `strahler_order`
-# label a single segment, `order_from_base` and `root_max_order_from_tip` label
+# name says what the number counts over: `order_from_tip`, `strahler_order`
+# and `topological_order` label a single segment, `order_from_base` and `root_max_order_from_tip` label
 # a whole continuous root. The edge table carries both -- the current name
 # computed, the alias copied from it -- and every argument that names an order
 # column accepts either.
@@ -395,7 +395,7 @@ build_edge_table <- function(segs, DT, node_xy = attr(segs, "node_xy")) {
                        root_order   = "root_max_order_from_tip",
                        branch_order = "order_from_base")
 
-.ORDER_COLS <- c("strahler_order", "order_from_tip",
+.ORDER_COLS <- c("strahler_order", "order_from_tip", "topological_order",
                  "root_max_order_from_tip", "order_from_base")
 
 # Resolves one column name, so a deprecated alias reaching any argument lands
@@ -406,7 +406,7 @@ build_edge_table <- function(segs, DT, node_xy = attr(segs, "node_xy")) {
   if (x %in% names(.ORDER_DEPRECATED)) unname(.ORDER_DEPRECATED[x]) else x
 }
 
-# For the arguments that must name one of the four schemes.
+# For the arguments that must name one of the five schemes.
 .order_scheme <- function(x) {
   x <- .order_col(x)
   if (!x %in% .ORDER_COLS)
@@ -457,15 +457,77 @@ compute_tip_order <- function(edge_tbl) {
 }
 
 
-#' Strahler order, rooted at the base of each root system
+# ---- Opening loops for ordering ----------------------------------------------
+#
+# Touching roots close loops in the skeleton graph. Peeling from the tips
+# (order_from_tip, strahler_order, topological_order) cannot reach a segment on
+# a loop, and Strahler and topological order hold the base back, so the path
+# from the base to the loop stays unscored too. .open_cycles() scores these
+# columns on a copy of the graph in
+# which every loop is open:
+#   which segment  a spanning forest is grown thickest segment first
+#                  (Kruskal); a segment whose two ends are already connected
+#                  closes a loop, so the thinnest link of each loop is opened;
+#   which end      the end where the segment itself is thinner, since a root
+#                  tapers toward its tip and the tip is the end that touches.
+#                  The radius is the mean distance transform over 15-35 % and
+#                  65-85 % of the segment, clear of the junction blobs at both
+#                  ends. Where the two differ by less than 0.25 px the taper is
+#                  below what the pixels resolve, and the end whose other
+#                  segments are thicker is opened instead.
+# The opened segment is unhooked at that end, which makes the end a tip, and
+# then ordered like any other segment. Rows, lengths and diameters are left as
+# they are; `cycle_cut` marks the opened segments.
+.open_cycles <- function(et, segs, DT, root_nodes = NULL) {
+  nodes <- unique(c(et$from, et$to))
+  fi <- match(et$from, nodes); ti <- match(et$to, nodes)
+  uf <- seq_along(nodes)
+  find <- function(x) { while (uf[x] != x) { uf[x] <<- uf[uf[x]]; x <- uf[x] }; x }
+  cut <- logical(nrow(et))
+  for (e in order(et$mean_diameter, et$length, decreasing = TRUE)) {
+    a <- find(fi[e]); b <- find(ti[e])
+    if (a == b) cut[e] <- TRUE else uf[a] <- b
+  }
+
+  thick_at <- function(node, e) {
+    nb <- setdiff(which(et$from == node | et$to == node), e)
+    if (length(nb)) max(et$mean_diameter[nb]) else 0
+  }
+  tmp <- et
+  for (e in which(cut)) {
+    p <- segs[[e]]$coords; n <- nrow(p)
+    a <- max(1, round(0.15 * n)):max(1, round(0.35 * n))
+    b <- min(n, round(0.65 * n)):min(n, round(0.85 * n))
+    # mean, not median: on a thin root the distance values are a few steps of
+    # 1 and sqrt(2), and the medians of the two stretches tie
+    ra <- mean(DT[p[a, , drop = FALSE]]); rb <- mean(DT[p[b, , drop = FALSE]])
+    open_from <- if (abs(ra - rb) >= 0.25) ra < rb else
+      thick_at(et$from[e], e) >= thick_at(et$to[e], e)
+    if (open_from) tmp$from[e] <- paste0("open", e) else tmp$to[e] <- paste0("open", e)
+  }
+  tmp <- compute_strahler_order(compute_tip_order(tmp), root_nodes)
+  et$order_from_tip <- tmp$order_from_tip
+  et$strahler_order <- tmp$strahler_order
+  et$topological_order <- tmp$topological_order
+  et$cycle_cut <- cut
+  et
+}
+
+
+#' Strahler and topological order, rooted at the base of each root system
 #'
 #' Assigns \code{strahler_order} per segment: every terminal segment is 1, and a
 #' segment's order rises only where two of its children share the highest order
 #' -- otherwise it inherits that highest order unchanged. This is the
 #' morphometric, or stream-order, classification of the fine-root literature
 #' (Pregitzer et al. 2002), where first-order roots are the distal, unbranched
-#' absorptive roots. It is not the topological classification, which adds the
-#' orders of the two child links at a junction instead of taking the higher one.
+#' absorptive roots.
+#'
+#' The same peeling also assigns \code{topological_order}, the link magnitude
+#' of the topological classification (Freschet et al. 2021, Fig. 4c): every
+#' terminal segment is 1 and every other segment is the sum of its children,
+#' so a segment holds the number of tips beyond it and the basal segment holds
+#' the number of tips of its root system.
 #'
 #' It shares the peeling loop with \code{compute_tip_order()} but not its rule:
 #' there, order climbs at every junction, so an axis carrying ten laterals
@@ -479,15 +541,19 @@ compute_tip_order <- function(edge_tbl) {
 #' which on a root scan is the proximal end of the main axis. That node is held
 #' back from the peeling, so its segment is scored last, from its children, as a
 #' rooted traversal would. Components with no free end at all (a pure cycle)
-#' receive \code{NA}, as for \code{order_from_tip}.
+#' receive \code{NA}, as for \code{order_from_tip}. Both columns share the
+#' rooting.
 #'
 #' @param edge_tbl Edge table from \code{\link{build_edge_table}}. Uses
 #'   \code{mean_diameter} to root each component, falling back to \code{length}
 #'   and then to the first free end found.
-#' @return \code{edge_tbl} with an added integer \code{strahler_order} column.
+#' @param root_nodes Optional free-end node labels; a component holding one is
+#'   rooted there instead of at its thickest free end (the first listed wins).
+#' @return \code{edge_tbl} with added integer \code{strahler_order} and
+#'   \code{topological_order} columns.
 #' @keywords internal
 #' @noRd
-compute_strahler_order <- function(edge_tbl) {
+compute_strahler_order <- function(edge_tbl, root_nodes = NULL) {
   if (is.null(edge_tbl) || nrow(edge_tbl) == 0L) return(edge_tbl)
   nodes <- unique(c(edge_tbl$from, edge_tbl$to))
   ni <- stats::setNames(seq_along(nodes), nodes)
@@ -519,14 +585,24 @@ compute_strahler_order <- function(edge_tbl) {
     en <- en[o]
     is_root[en[!duplicated(comp[en])]] <- TRUE   # thickest free end per component
   }
+  rn <- match(root_nodes, nodes)
+  rn <- rn[!is.na(rn) & deg0[rn] == 1L]
+  if (length(rn) > 0L) {
+    rn <- rn[!duplicated(comp[rn])]
+    is_root[comp %in% comp[rn]] <- FALSE
+    is_root[rn] <- TRUE
+  }
 
   # ---- peel toward the root -------------------------------------------------
   active <- rep(TRUE, E)
   ord    <- rep(NA_integer_, E)
+  mag    <- rep(NA_integer_, E)
   # Orders of the segments already peeled away at each node. A segment's
   # children are whatever was removed at the end it became a leaf on; a genuine
-  # tip has none, which is what makes it order 1.
-  kids <- vector("list", M)
+  # tip has none, which is what makes it order 1. `kids_mag` holds the same
+  # children's topological orders.
+  kids     <- vector("list", M)
+  kids_mag <- vector("list", M)
 
   strahler <- function(k) {
     if (length(k) == 0L) return(1L)
@@ -548,14 +624,21 @@ compute_strahler_order <- function(edge_tbl) {
     leaf_end <- ifelse(leaf_at_f[leaf], fi[leaf], ti[leaf])
     far_end  <- ifelse(leaf_end == fi[leaf], ti[leaf], fi[leaf])
     new_ord  <- vapply(leaf_end, function(u) strahler(kids[[u]]), integer(1))
+    # Topological order: a tip is 1, any other segment the sum of its children.
+    new_mag  <- vapply(leaf_end, function(u)
+      if (length(kids_mag[[u]])) as.integer(sum(kids_mag[[u]])) else 1L, integer(1))
 
     ord[leaf]    <- new_ord
+    mag[leaf]    <- new_mag
     active[leaf] <- FALSE
-    for (k in seq_along(leaf))
-      kids[[far_end[k]]] <- c(kids[[far_end[k]]], new_ord[k])
+    for (k in seq_along(leaf)) {
+      kids[[far_end[k]]]     <- c(kids[[far_end[k]]], new_ord[k])
+      kids_mag[[far_end[k]]] <- c(kids_mag[[far_end[k]]], new_mag[k])
+    }
   }
 
-  edge_tbl$strahler_order <- ord
+  edge_tbl$strahler_order    <- ord
+  edge_tbl$topological_order <- mag
   edge_tbl
 }
 
@@ -586,6 +669,14 @@ compute_strahler_order <- function(edge_tbl) {
 #'   frame within \code{mask}, as carried by
 #'   \code{attr(et, "crop_offset")}.
 #' @param max_side Long-side cap (px) for the output image.
+#' @param shrink How the layers are reduced when the traced frame is larger
+#'   than \code{max_side}. \code{"max"} (default) aggregates blocks of
+#'   \code{ceiling(long side / max_side)} pixels by their maximum before
+#'   drawing, so a display pixel shows a root, or a segment value, whenever any
+#'   of its source pixels does; 1-px skeleton lines and thin roots stay
+#'   visible, and where two values share a block the higher one is shown.
+#'   \code{"sample"} leaves the reduction to \code{graphics::image()} and the
+#'   graphics device, so whether 1-px lines survive depends on the device.
 #' @param continuous \code{NA} (default) picks the legend from the data:
 #'   continuous when any value has a fractional part or there are more than 24
 #'   distinct values, discrete otherwise. \code{TRUE} or \code{FALSE} forces it.
@@ -600,7 +691,9 @@ render_order_overlay <- function(segs, values, dims, file,
                                  mask = NULL, crop_offset = NULL,
                                  max_side = 2000,
                                  continuous = NA, value_label = NULL,
-                                 n_bins = 64L, tip_order = NULL) {
+                                 n_bins = 64L, tip_order = NULL,
+                                 shrink = c("max", "sample")) {
+  shrink <- match.arg(shrink)
   if (!is.null(tip_order)) {
     warning("`tip_order` is deprecated; use `values`.", call. = FALSE)
     if (missing(values)) values <- tip_order
@@ -657,10 +750,20 @@ render_order_overlay <- function(segs, values, dims, file,
       }
     }
   } else mk <- matrix(0, nr, nc)
+  scale <- min(1, max_side / max(nr, nc))
+  # Shrinking by block maximum keeps every 1-px line: a display pixel carries
+  # a value whenever any pixel of its block does. Blocks are taken in the
+  # traced frame, before the flip that orients the layers for image().
+  fact <- ceiling(1 / scale)
+  if (shrink == "max" && fact > 1L) {
+    agg <- function(m) terra::as.matrix(terra::aggregate(terra::rast(m), fact = fact,
+                                                         fun = "max", na.rm = TRUE),
+                                        wide = TRUE)
+    val_f <- .flip_matrix(agg(val_img)); na_f <- .flip_matrix(agg(na_img)); mk <- agg(mk)
+  }
   mk_f <- .flip_matrix(mk)
   xs <- seq(0, 1, length.out = nrow(val_f)); ys <- seq(0, 1, length.out = ncol(val_f))
 
-  scale <- min(1, max_side / max(nr, nc))
   W <- max(1L, round(nc * scale)); H <- max(1L, round(nr * scale))
   grDevices::png(file, width = W, height = H, units = "px", res = 96)
   on.exit(grDevices::dev.off())
@@ -725,16 +828,163 @@ render_order_overlay <- function(segs, values, dims, file,
 }
 
 
+# Mean color of each segment, from its skeleton pixels. Near a junction the
+# skeleton of a lateral runs inside its parent and picks up the parent's
+# color, so pixels within (distance transform at the junction + 1) px of a
+# junction of two or more segment ends are left out; a segment that lies
+# entirely within such zones keeps all its pixels. `rgb` is an
+# nrow x ncol x 3 array on the segments' grid. Returns an n x 3 matrix.
+.segment_rgb <- function(segs, rgb, DT) {
+  nr <- dim(rgb)[1]
+  node_xy <- attr(segs, "node_xy")
+  deg <- table(unlist(lapply(segs, function(s) c(s$from, s$to))))
+  out <- matrix(NA_real_, length(segs), 3L, dimnames = list(NULL, c("mean_R", "mean_G", "mean_B")))
+  for (i in seq_along(segs)) {
+    s <- segs[[i]]
+    r <- s$coords[, 1]; c <- s$coords[, 2]
+    keep <- rep(TRUE, length(r))
+    for (lab in c(s$from, s$to)) {
+      if (deg[[lab]] < 2L || is.null(node_xy) || !lab %in% rownames(node_xy)) next
+      jc  <- node_xy[lab, ]
+      rad <- DT[min(max(1, floor(jc[1] + 0.5)), nrow(DT)),
+                min(max(1, floor(jc[2] + 0.5)), ncol(DT))] + 1
+      keep <- keep & (r - jc[1])^2 + (c - jc[2])^2 > rad^2
+    }
+    if (!any(keep)) keep[] <- TRUE
+    idx <- r[keep] + (c[keep] - 1) * nr
+    for (k in 1:3) out[i, k] <- mean(rgb[, , k][idx])
+  }
+  out
+}
+
+
+# ---- Crowns ----------------------------------------------------------------------
+#
+# A crown names the root a fragment grows from. Strahler is rooted at that
+# root's free end nearest the click, and order_from_base counts generations
+# from that root; a fragment without a crown keeps the thickest-root rule.
+
+# Crowns as an n x 2 matrix (row, col): from c(row, col), a matrix, or a
+# data.frame with columns row and col (e.g. one image's rows of the
+# pick_crowns() CSV). Rows with NA are dropped; NULL when none remain.
+.as_crowns <- function(crowns) {
+  if (is.data.frame(crowns)) crowns <- cbind(crowns$row, crowns$col)
+  crowns <- matrix(as.numeric(crowns), ncol = 2L)
+  crowns <- crowns[stats::complete.cases(crowns), , drop = FALSE]
+  if (nrow(crowns) == 0L) NULL else crowns
+}
+
+# Each click -> the mask fragment it lands on (nearest root pixel within
+# `snap_px`) -> the nearest skeleton pixel of that fragment -> its segment ->
+# that segment's root (root_id) -> the root's free end nearest the click. A
+# click anywhere along a main axis thus seeds it at the end nearer the click.
+# A root with no free end seeds order_from_base only (node NA). One crown per
+# fragment; later clicks on the same fragment are ignored with a message.
+# `crowns` and the tip labels ("row_col") are in the traced frame.
+.snap_crowns <- function(et, crowns, segs, mask, snap_px = 30) {
+  deg  <- table(c(et$from, et$to))
+  tips <- names(deg)[deg == 1L & !startsWith(names(deg), "J")]
+  px     <- do.call(rbind, lapply(segs, `[[`, "coords"))
+  px_seg <- rep(seq_along(segs), vapply(segs, function(s) nrow(s$coords), integer(1)))
+  lab    <- .label_regions((mask > 0) * 1, directions = 8)
+  px_lab <- lab[px]
+
+  out <- NULL
+  for (k in seq_len(nrow(crowns))) {
+    rc <- round(crowns[k, ])
+    fr <- if (all(rc >= 1 & rc <= dim(lab))) .fragment_at(lab, rc, snap_px) else NA
+    if (is.na(fr)) {
+      message(sprintf("crown %d: no root within %g px -- ignored", k, snap_px)); next
+    }
+    if (!is.null(out) && fr %in% out$fragment) {
+      message(sprintf("crown %d: its fragment already has a crown -- ignored", k)); next
+    }
+    on <- which(!is.na(px_lab) & px_lab == fr)
+    if (length(on) == 0L) {
+      message(sprintf("crown %d: the fragment has no skeleton -- ignored", k)); next
+    }
+    d   <- (px[on, 1] - rc[1])^2 + (px[on, 2] - rc[2])^2
+    hit <- px_seg[on[which.min(d)]]
+    rs  <- which(et$root_id == et$root_id[hit])
+    cand <- intersect(unique(c(et$from[rs], et$to[rs])), tips)
+    node <- NA_character_; seg <- hit
+    # A root whose ends all meet other roots has no free end to root
+    # strahler_order and topological_order at; those two keep the
+    # thickest-free-end rule for this fragment.
+    if (length(cand) == 0L)
+      message(sprintf(paste("crown %d: the root under it has no free end --",
+                            "it seeds order_from_base only"), k))
+    if (length(cand) > 0L) {
+      tr   <- do.call(rbind, lapply(strsplit(cand, "_"), as.numeric))
+      node <- cand[which.min((tr[, 1] - rc[1])^2 + (tr[, 2] - rc[2])^2)]
+      seg  <- which(et$from == node | et$to == node)[1]
+    }
+    out <- rbind(out, data.frame(crown = k, row = crowns[k, 1], col = crowns[k, 2],
+                                 fragment = fr, seg = seg, node = node,
+                                 root_id = et$root_id[seg]))
+  }
+  out
+}
+
+# order_from_base from the edge table, seeded at the given roots (at most one
+# per fragment). At each node, the root with two segment ends there passes
+# through and is the parent; every root with one end there is its lateral --
+# the parent/lateral links assign_root_order() builds. Generations are hops
+# from the seed plus one. A fragment without a seed starts at its thickest
+# root (length-weighted mean diameter), which reproduces assign_root_order().
+.order_from_base_seeded <- function(et, seed_roots = integer(0)) {
+  n_roots <- max(et$root_id)
+  ends <- data.frame(node = c(et$from, et$to), rid = c(et$root_id, et$root_id))
+  adj  <- vector("list", n_roots)
+  for (r_at_node in split(ends$rid, ends$node)) {
+    tab  <- table(r_at_node)
+    cont <- as.integer(names(tab)[tab >= 2L])
+    lats <- as.integer(names(tab)[tab == 1L])
+    if (length(cont) != 1L || length(lats) == 0L) next
+    for (L in lats) {
+      adj[[cont]] <- c(adj[[cont]], L)
+      adj[[L]]    <- c(adj[[L]], cont)
+    }
+  }
+  root_dia <- vapply(seq_len(n_roots), function(g) {
+    ix <- et$root_id == g
+    w <- et$length[ix]; d <- et$mean_diameter[ix]
+    if (sum(w) > 0) sum(d * w) / sum(w) else mean(d)
+  }, numeric(1))
+
+  gen <- rep(NA_integer_, n_roots); seen <- logical(n_roots)
+  for (start in seq_len(n_roots)) {
+    if (seen[start]) next
+    comp <- start; seen[start] <- TRUE; qi <- 1L
+    while (qi <= length(comp)) {
+      for (w in adj[[comp[qi]]]) if (!seen[w]) { seen[w] <- TRUE; comp <- c(comp, w) }
+      qi <- qi + 1L
+    }
+    own  <- seed_roots[seed_roots %in% comp]
+    seed <- if (length(own) > 0L) own[1] else comp[which.max(root_dia[comp])]
+    d <- rep(NA_integer_, n_roots); d[seed] <- 0L; q <- seed; qj <- 1L
+    while (qj <= length(q)) {
+      v <- q[qj]; qj <- qj + 1L
+      for (w in adj[[v]]) if (is.na(d[w])) { d[w] <- d[v] + 1L; q <- c(q, w) }
+    }
+    gen[comp] <- d[comp] + 1L
+  }
+  as.integer(gen[et$root_id])
+}
+
+
 #' Skeleton-to-graph root ordering pipeline (pixel units)
 #'
 #' Core engine: crops to the foreground, computes the distance transform, traces
-#' segments with junction contraction, resolves crossings, optionally prunes weak
-#' tips, and assigns all four order schemes. Returns a per-segment edge table in
+#' segments with junction contraction, merges crossings that thinning split
+#' into two junctions, resolves crossings, optionally prunes weak tips, and
+#' assigns all five order schemes. Returns a per-segment edge table in
 #' \emph{pixels}; use \code{\link{branch_order_map}} for a unit-aware wrapper.
 #'
 #' @details
-#' Four order columns are produced (see \code{\link{branch_order_map}} for the
-#' full rules): \code{order_from_tip} and \code{strahler_order} per segment,
+#' Five order columns are produced (see \code{\link{branch_order_map}} for the
+#' full rules): \code{order_from_tip}, \code{strahler_order} and
+#' \code{topological_order} per segment,
 #' \code{root_max_order_from_tip} and \code{order_from_base} per continuous root.
 #' \code{color_by} selects which one the overlay uses. The deprecated aliases
 #' \code{tip_order}, \code{root_order} and \code{branch_order} are copies of
@@ -758,21 +1008,68 @@ render_order_overlay <- function(segs, values, dims, file,
 #'   segment ends (bends and thinning artifacts, not branch points) by splicing
 #'   the two arms into one segment. Leave \code{TRUE} unless you specifically
 #'   want one edge per traced skeleton chain.
+#' @param merge_split_crossings Before crossings are resolved, join two
+#'   degree-3 junctions linked by a short bridge into one degree-4 node when
+#'   they look like one X crossing that thinning has split. The test needs no
+#'   setting: the bridge must be no longer than a crossing of two roots of the
+#'   measured widths at the measured angle leaves, the two through-roots must
+#'   be straight, cross at 20 degrees or more, and have widths within a ratio of
+#'   0.5 of each other, and no arm may be a short spur. Applies only when
+#'   \code{resolve_overlaps = TRUE}. Default \code{TRUE}.
 #' @param crossing_straight Straightness threshold for crossing resolution.
 #' @param crossing_diam_ratio Opt-in thickness test at a degree-4 node, off by
 #'   default (\code{0} = resolve on geometry alone).
 #'   When set (0.5 is a reasonable value), a node is treated as a crossing only
 #'   if the two candidate through-roots are within this thickness ratio of each
-#'   other; otherwise it is read as a bilateral branch and left intact. This is
+#'   other, widths compared as \eqn{(w_1 + 1) / (w_2 + 1)} px; otherwise it is read as a bilateral branch and left intact. This is
 #'   a genuine trade-off, not a free win: a thick axis crossed by a thin root and
 #'   a thick axis with two thin laterals are the same shape in outline, so
 #'   raising the threshold fixes the second case and breaks the first. Set it
 #'   only if your material has more bilateral branching than fine-over-coarse
 #'   crossing.
 #' @param color_by Which order column the overlay colors by.
-#' @param diam_weight Diameter-vs-angle weight for the root-continuation choice.
-#' @param prune_min_length,prune_min_diameter,prune_iter Optional terminal-segment
-#'   pruning (off when \code{prune_iter = 0}); see \code{\link{prune_terminal_segments}}.
+#' @param diam_weight Diameter-vs-angle weight for which arms continue the same
+#'   root, at junctions and at crossings (\code{>= 0}; \code{0} uses angle
+#'   only).
+#' @param prune_min_length,prune_min_diameter,prune_iter,prune_min_protrusion_ratio
+#'   Optional terminal-segment pruning (off when \code{prune_iter = 0}); passed
+#'   to \code{\link{prune_terminal_segments}} as \code{min_length},
+#'   \code{min_diameter}, \code{iter} and \code{min_protrusion_ratio}.
+#' @param open_cycles Score \code{order_from_tip}, \code{strahler_order} and
+#'   \code{topological_order} on a copy of the graph in which every loop is
+#'   opened. Touching roots close loops, and tip-peeling orders leave every
+#'   segment on a loop, and Strahler and topological order also the path from
+#'   the base to it, \code{NA}. With \code{TRUE}, the
+#'   thinnest segment of each loop is unhooked at its thinner end, where a
+#'   tapering root has its tip, and ordered as a lateral; a logical column
+#'   \code{cycle_cut} marks those segments. Lengths, diameters and the other
+#'   order columns are unchanged. Default \code{TRUE}; \code{FALSE} leaves
+#'   loop segments unordered (\code{NA}).
+#' @param rgb Optional color image on the same grid as \code{skel}: a
+#'   \code{SpatRaster}, array or file path with at least three layers, read as
+#'   R, G and B. When given, the edge table gains \code{mean_R}, \code{mean_G}
+#'   and \code{mean_B}, the mean of each layer over the segment's skeleton
+#'   pixels, in the image's own value range. Pixels within the junction radius
+#'   plus 1 px of a junction are left out, because a lateral's skeleton runs
+#'   inside its parent there and takes on the parent's color. The mean is only
+#'   as good as the root's width in pixels: on synthetic roots of radius 2 px
+#'   or more it is within 1-2 units of the drawn 8-bit color, but a root 1 px
+#'   in radius, or a blurred scan, mixes in the surrounding soil.
+#' @param crowns Optional crown points, one per root fragment, as row and
+#'   column of the input image: \code{c(row, col)}, an n x 2 matrix, or a
+#'   data.frame with columns \code{row} and \code{col} such as one image's
+#'   rows of the \code{\link{pick_crowns}} CSV. A crown seeds the fragment it
+#'   lands on: the root under the click becomes the base of
+#'   \code{order_from_base}, and \code{strahler_order} and
+#'   \code{topological_order} are rooted at that root's free end nearest the
+#'   click. If that root has no free end (every end meets another root), the
+#'   crown seeds \code{order_from_base} only, the two other columns keep the
+#'   thickest free end, and a message says so. Fragments without a crown keep
+#'   the thickest-root rule. \code{order_from_tip} and
+#'   \code{root_max_order_from_tip} do not depend on a base and are unchanged.
+#'   The snapped crowns are attached as \code{attr(., "crowns")}.
+#' @param crown_snap_px A crown further than this from any root pixel is
+#'   ignored with a message.
 #' @return A per-segment edge table (data.frame) with order and diameter columns
 #'   in pixels, carrying \code{attr}s \code{crop_offset}, \code{dims}, and
 #'   (if requested) \code{segments}.
@@ -785,9 +1082,14 @@ root_graph_pipeline <- function(skel = NULL, mask = NULL, verbose = TRUE,
                                 resolve_overlaps = TRUE, splice_passthrough = TRUE,
                                 crossing_straight = -0.5, crossing_diam_ratio = 0,
                                 color_by = c("strahler_order", "order_from_base",
-                                             "root_max_order_from_tip", "order_from_tip"),
+                                             "root_max_order_from_tip", "order_from_tip",
+                                             "topological_order"),
                                 diam_weight = 0.5,
-                                prune_min_length = 0, prune_min_diameter = 0, prune_iter = 0L) {
+                                prune_min_length = 0, prune_min_diameter = 0, prune_iter = 0L,
+                                prune_min_protrusion_ratio = 0.5,
+                                merge_split_crossings = TRUE,
+                                open_cycles = TRUE, rgb = NULL, crowns = NULL,
+                                crown_snap_px = 30) {
   color_by <- .order_scheme(color_by)
   t0 <- Sys.time()
   if (is.null(skel)) {
@@ -804,6 +1106,14 @@ root_graph_pipeline <- function(skel = NULL, mask = NULL, verbose = TRUE,
     if (!all(dim(mask) == dim(skel))) stop("'skel' and 'mask' dims must match.")
   }
   
+  if (!is.null(rgb)) {
+    rgb <- load_flexible_image(rgb, output_format = "array", scale = "none")
+    if (length(dim(rgb)) < 3L || dim(rgb)[3] < 3L)
+      stop("'rgb' needs at least three layers (R, G, B).", call. = FALSE)
+    if (!all(dim(rgb)[1:2] == dim(skel)))
+      stop("'rgb' and 'skel' dims must match.", call. = FALSE)
+  }
+
   ro <- 0L; co <- 0L
   if (crop) {
     fg <- (skel > 0) | (mask > 0)
@@ -814,6 +1124,7 @@ root_graph_pipeline <- function(skel = NULL, mask = NULL, verbose = TRUE,
     r1 <- max(1L, r1 - 1L); r2 <- min(nrow(skel), r2 + 1L)
     c1 <- max(1L, c1 - 1L); c2 <- min(ncol(skel), c2 + 1L)
     skel <- skel[r1:r2, c1:c2, drop = FALSE]; mask <- mask[r1:r2, c1:c2, drop = FALSE]
+    if (!is.null(rgb)) rgb <- rgb[r1:r2, c1:c2, , drop = FALSE]
     ro <- r1 - 1L; co <- c1 - 1L
     if (verbose) cat(sprintf("Cropped to %dx%d (offset %d,%d)\n", nrow(skel), ncol(skel), ro, co))
   }
@@ -833,31 +1144,62 @@ root_graph_pipeline <- function(skel = NULL, mask = NULL, verbose = TRUE,
                              n0, length(segs)))
   }
   
+  if (resolve_overlaps && merge_split_crossings) {
+    segs <- .merge_split_crossings(segs, DT, straight_dot = crossing_straight)
+    if (verbose) cat(sprintf("  merged split crossings: %d\n",
+                             max(0L, attr(segs, "n_merged_crossings"))))
+  }
+
   if (resolve_overlaps) {
     n0 <- length(segs)
     segs <- resolve_crossings(segs, DT = DT, straight_dot = crossing_straight,
-                              diam_ratio = crossing_diam_ratio, verbose = verbose)
+                              diam_ratio = crossing_diam_ratio,
+                              diam_weight = diam_weight, verbose = verbose)
     if (verbose) cat(sprintf("  resolved crossings: %d -> %d segment(s)\n", n0, length(segs)))
   }
   
-  if (prune_iter > 0L && (prune_min_length > 0 || prune_min_diameter > 0)) {
+  if (prune_iter > 0L &&
+      (prune_min_length > 0 || prune_min_diameter > 0 || prune_min_protrusion_ratio > 0)) {
     n0 <- length(segs)
     segs <- prune_terminal_segments(segs, DT, min_length = prune_min_length,
-                                    min_diameter = prune_min_diameter, iter = prune_iter)
+                                    min_diameter = prune_min_diameter, iter = prune_iter,
+                                    min_protrusion_ratio = prune_min_protrusion_ratio)
     if (verbose) cat(sprintf("  pruned weak tips: %d -> %d segment(s)\n", n0, length(segs)))
   }
   
   edge_tbl <- build_edge_table(segs, DT)
   if (is.null(edge_tbl)) { warning("No segments."); return(edge_tbl) }
+  if (!is.null(rgb)) edge_tbl <- cbind(edge_tbl, .segment_rgb(segs, rgb, DT))
   if (verbose) cat("Tip order...\n")
-  edge_tbl <- compute_tip_order(edge_tbl)
-  edge_tbl <- compute_strahler_order(edge_tbl)
+  if (open_cycles) {
+    edge_tbl <- .open_cycles(edge_tbl, segs, DT)
+    if (verbose) cat(sprintf("  opened %d loop(s) for ordering\n", sum(edge_tbl$cycle_cut)))
+  } else {
+    edge_tbl <- compute_tip_order(edge_tbl)
+    edge_tbl <- compute_strahler_order(edge_tbl)
+  }
   edge_tbl <- assign_root_order(segs, edge_tbl, diam_weight = diam_weight)
+  hit <- NULL
+  if (!is.null(crowns <- .as_crowns(crowns))) {
+    crowns[, 1] <- crowns[, 1] - ro; crowns[, 2] <- crowns[, 2] - co
+    hit <- .snap_crowns(edge_tbl, crowns, segs, mask, snap_px = crown_snap_px)
+  }
+  if (!is.null(hit)) {
+    rn <- hit$node[!is.na(hit$node)]
+    rooted <- if (open_cycles) .open_cycles(edge_tbl, segs, DT, rn) else
+      compute_strahler_order(edge_tbl, rn)
+    edge_tbl$strahler_order    <- rooted$strahler_order
+    edge_tbl$topological_order <- rooted$topological_order
+    edge_tbl$order_from_base <- .order_from_base_seeded(edge_tbl, hit$root_id)
+    hit$row <- hit$row + ro; hit$col <- hit$col + co
+    if (verbose) cat(sprintf("  seeded %d fragment(s) at a crown\n", nrow(hit)))
+  }
   edge_tbl <- .add_legacy_order_cols(edge_tbl)
   
   attr(edge_tbl, "crop_offset") <- c(row = ro, col = co)
   attr(edge_tbl, "dims") <- dims
   if (keep_segments) attr(edge_tbl, "segments") <- segs
+  if (!is.null(hit)) attr(edge_tbl, "crowns") <- hit
   
   if (!is.null(overlay_png)) {
     if (verbose) cat(sprintf("Overlay (%s) -> %s\n", color_by, overlay_png))
@@ -958,14 +1300,14 @@ plot_order_window <- function(et, skel, r_range, c_range, scale = 3, file = "win
 #' The arms of a node are paired wherever a pair runs through it. Pairing as
 #' many arms as possible is what lets a node with more than four arms be read
 #' at all: six arms meeting at one pixel can be three roots crossing. Among the
-#' matchings that pair the most arms, the straightest total wins.
+#' matchings that pair the most arms, the lowest total of \code{cost} wins.
 #'
 #' Enumeration is exhaustive, which is why \code{resolve_crossings()} declines
 #' a node with more than eight arms: the number of matchings grows faster than
 #' the information in them does, and a node that wide is a tangle rather than a
 #' crossing.
 #'
-#' @param dmat \code{k x k} matrix of dot products between arm directions.
+#' @param dmat \code{k x k} matrix of pairing costs; lower is a better pair.
 #' @param elig \code{k x k} logical; which pairs are straight enough to join.
 #' @return A list of integer pairs, possibly empty.
 #' @keywords internal
@@ -993,12 +1335,126 @@ plot_order_window <- function(et, skel, r_range, c_range, scale = 3, file = "win
 }
 
 
+# ---- Split crossings ---------------------------------------------------------
+#
+# Thinning often turns an X crossing into two degree-3 junctions joined by a
+# short "bridge" segment. resolve_crossings() acts on degree-4 nodes only, so
+# such a crossing would read as two branch points and cut both roots in two.
+# .merge_split_crossings() joins the two junctions into one degree-4 node
+# when the geometry is that of a crossing:
+#   1. no arm is a spur: an arm ending in a tip within 1.5 root widths of its
+#      junction is outline noise, not a root passing through;
+#   2. the four arms form two straight pairs that each run through the bridge
+#      (tangent dot product below `straight_dot`);
+#   3. the two pairs are of comparable width, (w1 + 1) / (w2 + 1) of at least
+#      `diam_ratio`, so two thin laterals leaving a thick axis are not merged;
+#   4. the pairs cross at `min_angle` or more; below that two roots run side
+#      by side and a crossing gives no bound on the bridge;
+#   5. the bridge is no longer than .crossing_bridge() predicts for two roots
+#      of these widths crossing at this angle.
+# The limits are in root widths, so they carry over between scan resolutions.
+# The bridge segment is removed and its two junctions become one node at
+# their midpoint; resolve_crossings() then splices the node as any other
+# degree-4 crossing. Where two bridges share a junction only the shorter is
+# merged, since merging both would make a degree-5 node.
+
+# Unit direction of an arm leaving its node, measured from `skip` to
+# `skip + span` pixels along the arm, past the stretch where the skeleton
+# bends into the junction. `side` is the arm end that touches the node.
+.arm_dir <- function(coords, side, skip, span) {
+  if (side == 2L) coords <- coords[nrow(coords):1, , drop = FALSE]
+  n  <- nrow(coords)
+  i0 <- min(n, 1 + skip); i1 <- min(n, 1 + skip + span)
+  if (i1 == i0) { i0 <- 1; i1 <- n }
+  v <- coords[i1, ] - coords[i0, ]; nrm <- sqrt(sum(v^2))
+  if (nrm == 0) c(0, 0) else v / nrm
+}
+
+# Bridge length a true crossing leaves. Two roots of widths w1 and w2 crossing
+# at angle theta overlap in a parallelogram; thinning turns its long diagonal
+# into the bridge, shortened at both ends by 1.0-1.35 root widths on synthetic
+# crossings of radius 2-8 px. `end_trim = 0.75` puts the limit a little above
+# every measured crossing.
+.crossing_bridge <- function(theta, w1, w2, end_trim = 0.75) {
+  a <- w1 / sin(theta); b <- w2 / sin(theta)
+  sqrt(a^2 + b^2 + 2 * a * b * cos(theta)) - end_trim * (w1 + w2) / 2
+}
+
+.merge_split_crossings <- function(segs, DT, diam_ratio = 0.5, min_angle = 20,
+                                   straight_dot = -0.5) {
+  if (length(segs) < 5L) return(segs)
+  dims <- attr(segs, "dims"); node_xy <- attr(segs, "node_xy")
+  from <- vapply(segs, `[[`, "", "from")
+  to   <- vapply(segs, `[[`, "", "to")
+  deg  <- table(c(from, to))
+  cand <- which(startsWith(from, "J") & startsWith(to, "J") & from != to &
+                  as.integer(deg[from]) == 3L & as.integer(deg[to]) == 3L)
+  if (length(cand) == 0L) return(segs)
+  seg_w <- vapply(segs, function(s) 2 * stats::median(DT[s$coords]), numeric(1))
+  seg_L <- vapply(segs, .segment_length, numeric(1), node_xy = node_xy)
+
+  ok <- vapply(cand, function(i) {
+    a <- from[i]; b <- to[i]
+    # the four arms as (segment, side touching the node, node 1 = a / 2 = b)
+    ends <- function(ids, side, node)
+      if (length(ids)) cbind(ids, side, node) else matrix(0L, 0, 3)
+    arms <- rbind(ends(which(from == a), 1L, 1L), ends(which(to == a), 2L, 1L),
+                  ends(which(from == b), 1L, 2L), ends(which(to == b), 2L, 2L))
+    arms <- arms[arms[, 1] != i, , drop = FALSE]
+    # an arm that also runs from a to b closes a small loop: not an X
+    if (nrow(arms) != 4L || anyDuplicated(arms[, 1])) return(FALSE)
+
+    w_arm <- seg_w[arms[, 1]]
+    far   <- ifelse(arms[, 2] == 1L, to[arms[, 1]], from[arms[, 1]])
+    if (any(!startsWith(far, "J") & seg_L[arms[, 1]] < 1.5 * mean(w_arm))) return(FALSE)
+
+    skip <- ceiling(mean(w_arm) / 2); span <- max(5, ceiling(1.5 * mean(w_arm)))
+    tg <- t(vapply(seq_len(4), function(m)
+      .arm_dir(segs[[arms[m, 1]]]$coords, arms[m, 2], skip, span), numeric(2)))
+    dmat <- tg %*% t(tg)
+    elig <- dmat < straight_dot & outer(arms[, 3], arms[, 3], "!=")
+    prs  <- .match_arms(dmat, elig)
+    if (length(prs) < 2L) return(FALSE)
+
+    pw <- vapply(prs, function(q) mean(w_arm[q]), numeric(1))
+    if ((min(pw) + 1) / (max(pw) + 1) < diam_ratio) return(FALSE)
+    d1 <- tg[prs[[1]][1], ] - tg[prs[[1]][2], ]
+    d2 <- tg[prs[[2]][1], ] - tg[prs[[2]][2], ]
+    theta <- acos(min(1, abs(sum(d1 * d2)) / sqrt(sum(d1^2) * sum(d2^2))))
+    if (theta < min_angle * pi / 180) return(FALSE)
+    seg_L[i] <= .crossing_bridge(theta, pw[1], pw[2])
+  }, logical(1))
+
+  pick <- integer(0); used <- character(0)
+  for (i in cand[ok][order(seg_L[cand[ok]])]) {
+    if (from[i] %in% used || to[i] %in% used) next
+    pick <- c(pick, i); used <- c(used, from[i], to[i])
+  }
+  if (length(pick) == 0L) return(segs)
+
+  a <- from[pick]; b <- to[pick]                     # node b is renamed to node a
+  node_xy[a, ] <- (node_xy[a, , drop = FALSE] + node_xy[b, , drop = FALSE]) / 2
+  node_xy <- node_xy[!rownames(node_xy) %in% b, , drop = FALSE]
+  k <- match(from, b); from[!is.na(k)] <- a[k[!is.na(k)]]
+  k <- match(to,   b); to[!is.na(k)]   <- a[k[!is.na(k)]]
+  keep <- setdiff(seq_along(segs), pick)
+  segs <- segs[keep]
+  for (j in seq_along(keep)) { segs[[j]]$from <- from[keep[j]]; segs[[j]]$to <- to[keep[j]] }
+  attr(segs, "dims") <- dims; attr(segs, "node_xy") <- node_xy
+  attr(segs, "n_merged_crossings") <- length(pick)
+  segs
+}
+
+
 #' Resolve root crossings by continuity
 #'
-#' At clean degree-4 nodes (an X overlap of two roots in projection) the two
-#' arms whose tangents are most collinear are spliced into one through-root,
-#' dissolving the crossing-induced cycle. Genuine branches (degree 3) and
-#' ambiguous nodes are left untouched.
+#' At clean degree-4 nodes (an X overlap of two roots in projection) the arms
+#' are spliced pairwise into through-roots, dissolving the crossing-induced
+#' cycle. A pair is eligible when its tangents are straight enough
+#' (\code{straight_dot}); among eligible pairings the one with the lowest total
+#' of \code{dot - diam_weight * width_similarity} wins, so a root that bends a
+#' little at the crossing stays one root when it keeps its width. Genuine
+#' branches (degree 3) and ambiguous nodes are left untouched.
 #'
 #' @param segs Segment list from \code{trace_segments}.
 #' @param DT Distance-transform matrix. Optional but recommended: it enables the
@@ -1012,6 +1468,10 @@ plot_order_window <- function(et, skel, r_range, c_range, scale = 3, file = "win
 #'   axis in opposite directions look exactly like an X in outline, and so does
 #'   a thin root crossing a thick one; no threshold gets both right, which is
 #'   why this is off unless the caller asks for it.
+#' @param diam_weight Weight of width similarity against straightness when
+#'   choosing which eligible arms pair up, \code{>= 0}. Width similarity is
+#'   \code{min / max} of the two arms' median radius. \code{0} (default) pairs
+#'   by direction alone. Needs \code{DT}.
 #' @param verbose Report nodes where no pair of arms was straight enough to
 #'   join, which \code{assign_root_order()} reads as one continuation plus
 #'   laterals.
@@ -1019,7 +1479,7 @@ plot_order_window <- function(et, skel, r_range, c_range, scale = 3, file = "win
 #' @keywords internal
 #' @noRd
 resolve_crossings <- function(segs, DT = NULL, straight_dot = -0.5, look = 5L,
-                              diam_ratio = 0, verbose = FALSE) {
+                              diam_ratio = 0, diam_weight = 0, verbose = FALSE) {
   ns <- length(segs)
   if (ns < 2L) return(segs)
   
@@ -1028,10 +1488,11 @@ resolve_crossings <- function(segs, DT = NULL, straight_dot = -0.5, look = 5L,
     list(.endpoint_tangent(p, 1L, look), .endpoint_tangent(p, 2L, look))
   })
   side_tan <- function(i, s) tang[[i]][[s]]
-  # Representative radius per segment, for the crossing-vs-bilateral-branch test.
-  # Measured over the whole segment, not at the node: every arm is swollen where
-  # it enters a junction, so an end-window makes a thin lateral look thick.
-  seg_rad <- if (is.null(DT) || diam_ratio <= 0) NULL else
+  # Representative radius per segment, for the crossing-vs-bilateral-branch test
+  # and the width term of the pairing. Measured over the whole segment, not at
+  # the node: every arm is swollen where it enters a junction, so an end-window
+  # makes a thin lateral look thick.
+  seg_rad <- if (is.null(DT) || (diam_ratio <= 0 && diam_weight <= 0)) NULL else
     vapply(seq_len(ns), function(i) stats::median(DT[segs[[i]]$coords]), numeric(1))
   
   node_inc <- .node_incidence(segs)
@@ -1053,15 +1514,31 @@ resolve_crossings <- function(segs, DT = NULL, straight_dot = -0.5, look = 5L,
     elig <- dmat < straight_dot                      # straight enough to join
     diag(elig) <- FALSE
 
-    prs <- .match_arms(dmat, elig)
+    # Pairing cost: the dot product (more negative = straighter), lowered by
+    # diam_weight times how alike the two arms are in width. Two roots crossing
+    # at a shallow angle give two nearly equally straight pairings; the width
+    # term then keeps each root whole, where direction alone would join the
+    # thick arm on one side to the thin arm on the other.
+    cost <- dmat
+    if (diam_weight > 0 && !is.null(seg_rad)) {
+      r <- seg_rad[inc[, 1]]
+      wsim <- outer(r, r, function(x, y)
+        ifelse(pmax(x, y) > 0, pmin(x, y) / pmax(x, y), 1))
+      cost <- dmat - diam_weight * wsim
+    }
+
+    prs <- .match_arms(cost, elig)
     if (length(prs) == 0L) { n_unpaired <- n_unpaired + 1L; next }
 
-    if (!is.null(seg_rad)) {
+    if (!is.null(seg_rad) && diam_ratio > 0) {
       # a crossing joins roots of comparable thickness; a bilateral branch
-      # pairs a thick axis against two thin laterals, and must be left alone
+      # pairs a thick axis against two thin laterals, and must be left alone.
+      # Widths are compared as (w1 + 1) / (w2 + 1): a width counts whole
+      # pixels, so at 2-5 px a one-pixel difference alone would halve the
+      # plain ratio, while the pad barely moves the ratio of wide roots.
       rad <- seg_rad[inc[, 1]]
       pd  <- vapply(prs, function(q) mean(rad[q]), numeric(1))
-      if (max(pd) > 0 && min(pd) / max(pd) < diam_ratio) {
+      if ((min(pd) + 0.5) / (max(pd) + 0.5) < diam_ratio) {
         n_unpaired <- n_unpaired + 1L
         next
       }
@@ -1081,7 +1558,7 @@ resolve_crossings <- function(segs, DT = NULL, straight_dot = -0.5, look = 5L,
     for (m in over) {
       near <- vapply(prs, function(q) max(dmat[m, q]), numeric(1))
       cand <- which(near >= max(near) - 1e-9)
-      if (length(cand) > 1L && !is.null(seg_rad)) {
+      if (length(cand) > 1L && !is.null(seg_rad) && diam_ratio > 0) {
         rad  <- seg_rad[inc[, 1]]
         cand <- cand[which.min(vapply(prs[cand], function(q) mean(rad[q]),
                                       numeric(1)))]
@@ -1339,9 +1816,9 @@ assign_root_order <- function(segs, edge_tbl, diam_weight = 0.5, look = 5L) {
 
 #' Prune short or thin terminal segments
 #'
-#' Iteratively removes terminal (degree-1) segments below a length or diameter
-#' threshold. Segments are only deleted, never re-routed, so the ordering stays
-#' valid. Skeleton-level pruning before the pipeline is an alternative, fully
+#' Iteratively removes terminal (degree-1) segments below a length, diameter or
+#' protrusion-ratio threshold. Segments are only deleted, never re-routed, so
+#' the ordering stays valid. Skeleton-level pruning before the pipeline is an alternative, fully
 #' modular approach.
 #'
 #' @details
@@ -1359,10 +1836,21 @@ assign_root_order <- function(segs, edge_tbl, diam_weight = 0.5, look = 5L) {
 #' @param iter Number of pruning passes.
 #' @param splice Re-join the parent across a junction that a removed lateral has
 #'   left with only two arms, before the next pass.
+#' @param min_protrusion_ratio Minimum protrusion ratio to keep a terminal
+#'   segment attached to another segment; 0 switches the test off. The
+#'   protrusion ratio is \eqn{(L - r) / r}, where \eqn{L} is the segment
+#'   length and \eqn{r} is the distance transform at its junction, i.e. the
+#'   parent's radius there. \eqn{L - r} is the part that sticks out beyond the
+#'   parent's surface. A value of 0.5 drops a spur that sticks out by less than
+#'   half the parent radius; this removes the spur that an edge bump on a thick
+#'   root leaves, which a fixed \code{min_length} keeps on thick roots and cuts
+#'   from short laterals on thin ones. Segments with no junction (isolated
+#'   pieces) are not tested.
 #' @return The pruned segment list.
 #' @export
 prune_terminal_segments <- function(segs, DT, min_length = 0, min_diameter = 0,
-                                    iter = 1L, splice = TRUE) {
+                                    iter = 1L, splice = TRUE,
+                                    min_protrusion_ratio = 0.5) {
   for (it in seq_len(iter)) {
     if (length(segs) == 0L) break
     if (splice && it > 1L) segs <- .splice_passthrough(segs)
@@ -1379,6 +1867,10 @@ prune_terminal_segments <- function(segs, DT, min_length = 0, min_diameter = 0,
       L  <- .segment_length(s, node_xy)
       dm <- 2 * min(DT[s$coords])
       if (L < min_length || dm < min_diameter) drop[i] <- TRUE
+      if (min_protrusion_ratio > 0 && !drop[i] && xor(deg[s$from] == 1L, deg[s$to] == 1L)) {
+        r_par <- .junction_radius(s, deg, node_xy, DT)
+        if (r_par > 0 && (L - r_par) / r_par < min_protrusion_ratio) drop[i] <- TRUE
+      }
     }
     if (!any(drop)) break
     dims <- attr(segs, "dims"); node_xy <- attr(segs, "node_xy")
@@ -1386,6 +1878,19 @@ prune_terminal_segments <- function(segs, DT, min_length = 0, min_diameter = 0,
     attr(segs, "dims") <- dims; attr(segs, "node_xy") <- node_xy
   }
   segs
+}
+
+# Distance transform at the junction end of a terminal segment: the radius of
+# the root it sits on. The junction-cluster centroid is used when the junction
+# has one; otherwise the segment's own end pixel at that side.
+.junction_radius <- function(s, deg, node_xy, DT) {
+  at_from <- deg[s$from] != 1L
+  lab <- if (at_from) s$from else s$to
+  k <- if (is.null(node_xy)) NA_integer_ else match(lab, rownames(node_xy))
+  p <- if (!is.na(k)) node_xy[k, ] else s$coords[if (at_from) 1L else nrow(s$coords), ]
+  r <- min(max(1L, floor(p[1L] + 0.5)), nrow(DT))
+  c <- min(max(1L, floor(p[2L] + 0.5)), ncol(DT))
+  DT[r, c]
 }
 
 #' Prune short or thin spurs from a skeleton or segmentation image
@@ -1398,7 +1903,8 @@ prune_terminal_segments <- function(segs, DT, min_length = 0, min_diameter = 0,
 #'
 #' @details
 #' The skeleton is traced into segments and \code{\link{prune_terminal_segments}}
-#' removes terminal segments below \code{min_length} / \code{min_diameter},
+#' removes terminal segments below \code{min_length} / \code{min_diameter} /
+#' \code{min_protrusion_ratio},
 #' iterated \code{iter} times. For \code{output = "mask"}, each surviving
 #' skeleton pixel is regrown by its local distance-transform radius (the medial
 #' axis reconstruction) and intersected with the original \code{mask}, so the
@@ -1413,6 +1919,9 @@ prune_terminal_segments <- function(segs, DT, min_length = 0, min_diameter = 0,
 #' @param min_length Minimum terminal-segment length (px) to keep.
 #' @param min_diameter Minimum terminal-segment diameter (px) to keep.
 #' @param iter Number of pruning passes.
+#' @param min_protrusion_ratio Minimum protrusion ratio (length beyond the
+#'   parent's surface over the parent's radius) to keep a terminal segment; 0
+#'   switches the test off. See \code{\link{prune_terminal_segments}}.
 #' @param output \code{"skeleton"} (default) returns the pruned skeleton;
 #'   \code{"mask"} returns the pruned binary segmentation.
 #' @param verbose Print progress.
@@ -1430,7 +1939,8 @@ prune_terminal_segments <- function(segs, DT, min_length = 0, min_diameter = 0,
 #' }
 prune_skeleton <- function(skel, mask = NULL,
                            min_length = 0, min_diameter = 0, iter = 1L,
-                           output = c("skeleton", "mask"), verbose = FALSE) {
+                           output = c("skeleton", "mask"), verbose = FALSE,
+                           min_protrusion_ratio = 0.5) {
   output <- match.arg(output)
   is_rast  <- inherits(skel, "SpatRaster")
   template <- if (is_rast) skel[[1]] else NULL
@@ -1449,7 +1959,8 @@ prune_skeleton <- function(skel, mask = NULL,
   segs <- trace_segments(skel_m)
   n0   <- length(segs)
   segs <- prune_terminal_segments(segs, DT, min_length = min_length,
-                                  min_diameter = min_diameter, iter = iter)
+                                  min_diameter = min_diameter, iter = iter,
+                                  min_protrusion_ratio = min_protrusion_ratio)
   if (verbose) cat(sprintf("prune_skeleton: %d -> %d segment(s)\n", n0, length(segs)))
 
   nr <- nrow(skel_m); nc <- ncol(skel_m)
@@ -1673,9 +2184,9 @@ convert_root_units <- function(et, unit = c("cm", "inch", "px"), dpi = 300,
 #' and diameters are reported in real units.
 #'
 #' @details
-#' All four order schemes are always computed and stored on \code{$edges};
+#' All five order schemes are always computed and stored on \code{$edges};
 #' \code{order} only selects which labels \code{$class_map} and \code{$summary}.
-#' Two label a single graph segment and two label a whole continuous root, which
+#' Three label a single graph segment and two label a whole continuous root, which
 #' is what the column names say: a per-root column holds the same value on every
 #' segment of that root, so averaging it over segments weights long roots more.
 #' \describe{
@@ -1689,20 +2200,33 @@ convert_root_units <- function(et, unit = c("cm", "inch", "px"), dpi = 300,
 #'   \item{\code{strahler_order} (per segment)}{The same peeling with the strict
 #'     rule: a segment's order rises only where two of its children share the
 #'     highest order, otherwise it inherits that order unchanged. A lone thin
-#'     lateral joining a thick axis leaves the axis where it was.}
+#'     lateral joining a thick axis leaves the axis where it was. This is the
+#'     morphometric classification of Freschet et al. (2021, Fig. 4b).}
+#'   \item{\code{topological_order} (per segment)}{The same peeling, summing
+#'     instead of taking the highest: every terminal segment is 1 and every
+#'     other segment is the sum of its children, so it holds the number of tips
+#'     beyond it. The basal segment holds the number of tips of its root
+#'     system. This is the link magnitude of the topological classification of
+#'     Freschet et al. (2021, Fig. 4c).}
 #'   \item{\code{root_max_order_from_tip} (per root)}{No count of its own. Segments
 #'     are grouped into continuous roots (continuation rule below) and every
 #'     segment of a root takes the \emph{largest} \code{order_from_tip} found
 #'     along it -- which, since that column never falls as you move basally, is
 #'     its value at the root's basal end. A thick main axis therefore keeps its
 #'     high value out to its tip instead of dropping to 1. Sensitive to how deep
-#'     the deepest subtree runs.}
+#'     the deepest subtree runs. Because \code{order_from_tip} rises at every
+#'     junction, including those along one root, a main axis carrying four
+#'     unbranched laterals is 5 while the laterals are 1, so the values present
+#'     can skip numbers. It is not the reverse of \code{order_from_base} and
+#'     matches none of the classifications in Freschet et al. (2021).}
 #'   \item{\code{order_from_base} (per root)}{Generation counting, the direction
 #'     the developmental classification uses. The thickest root (length-weighted
 #'     mean diameter) in each connected component is order 1; counting branching
 #'     hops outward, its laterals are 2, theirs 3, and so on. Independent of
 #'     subtree depth, so one heavily branched root does not inflate the rest.
-#'     Order 1 is chosen by thickness, not by knowing which root grew first.}
+#'     Order 1 is chosen by thickness, not by knowing which root grew first.
+#'     Freschet et al. (2021, Fig. 4a) number the main axis 0, so this column
+#'     is their developmental order plus 1.}
 #' }
 #' \code{tip_order}, \code{root_order} and \code{branch_order} are deprecated
 #' aliases for \code{order_from_tip}, \code{root_max_order_from_tip} and
@@ -1713,7 +2237,12 @@ convert_root_units <- function(et, unit = c("cm", "inch", "px"), dpi = 300,
 #' columns): at each junction the two arms forming the same root are chosen by
 #' \code{straightness + diam_weight * diameter_similarity}.
 #' \code{diam_weight = 0} uses angle only; larger values let thickness dominate.
-#' The odd arm out is a lateral. The per-segment columns do not use this rule.
+#' The odd arm out is a lateral. At a crossing (four or more arms), the same
+#' weight decides which straight-enough arms are joined through the crossing,
+#' so a root that bends slightly there but keeps its width stays one root.
+#' Joining arms at a crossing changes the segments themselves, so there
+#' \code{diam_weight} also affects \code{order_from_tip},
+#' \code{strahler_order} and \code{topological_order}.
 #'
 #' @param skel Binary skeleton: single-layer \code{SpatRaster} (preferred) or 0/1
 #'   matrix. Pass the raster directly; do not pre-convert with \code{as.matrix()}.
@@ -1724,7 +2253,8 @@ convert_root_units <- function(et, unit = c("cm", "inch", "px"), dpi = 300,
 #'   diameters collapse to ~1 px. Required if \code{skel} is \code{NULL}.
 #' @param order Which scheme labels \code{$class_map}/\code{$summary}:
 #'   \code{"strahler_order"}, \code{"order_from_tip"},
-#'   \code{"root_max_order_from_tip"} or \code{"order_from_base"}. The
+#'   \code{"topological_order"}, \code{"root_max_order_from_tip"} or
+#'   \code{"order_from_base"}. The
 #'   deprecated aliases \code{"tip_order"}, \code{"root_order"} and
 #'   \code{"branch_order"} resolve to these.
 #' @param unit Reporting unit: \code{"cm"}, \code{"inch"}, or \code{"px"}.
@@ -1761,10 +2291,15 @@ convert_root_units <- function(et, unit = c("cm", "inch", "px"), dpi = 300,
 #' res$summary
 #' terra::plot(res$class_map, maxcell = Inf)
 #' }
+#' @references Freschet GT, Pagès L, Iversen CM, et al. (2021) A starting guide
+#'   to root ecology: strengthening ecological concepts and standardising root
+#'   classification, sampling, processing and trait measurements. New
+#'   Phytologist 232: 973-1122. \doi{10.1111/nph.17572}
 #' @export
 branch_order_map <- function(skel = NULL, mask = NULL,
                              order = c("strahler_order", "order_from_base",
-                                       "root_max_order_from_tip", "order_from_tip"),
+                                       "root_max_order_from_tip", "order_from_tip",
+                                       "topological_order"),
                              unit = "cm", dpi = 300, length_method = "kimura",
                              template = NULL, overlay_png = NULL, return_map = TRUE, ...) {
   order <- .order_scheme(order)

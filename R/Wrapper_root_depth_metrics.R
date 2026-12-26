@@ -345,16 +345,19 @@
 #'   \code{"order_from_base"} counts the other way -- the thickest root of each
 #'   component is 1 and its laterals 2 -- and \code{"root_max_order_from_tip"}
 #'   gives each continuous root the largest \code{order_from_tip} along it.
-#'   All four are computed regardless; this only picks which one is reported.
+#'   \code{"topological_order"} gives each segment the number of tips beyond
+#'   it, so the basal segment holds the number of tips of its root system.
+#'   All five are computed regardless; this only picks which one is reported.
 #'   The deprecated aliases \code{"tip_order"}, \code{"root_order"} and
 #'   \code{"branch_order"} resolve to these.  See
 #'   \code{\link{branch_order_map}}.
 #' @param diam_weight Numeric >= 0. At a junction, which two arms are read as
 #'   the same root continuing: \code{straightness + diam_weight *
 #'   diameter_similarity}.  \code{0} uses the angle alone, larger values let
-#'   thickness decide.  Affects \code{root_max_order_from_tip},
-#'   \code{order_from_base} and the segment grouping, not
-#'   \code{strahler_order} or \code{order_from_tip}.
+#'   thickness decide.  At a junction it affects \code{root_max_order_from_tip},
+#'   \code{order_from_base} and the segment grouping. At a crossing it also
+#'   decides which arms are joined through the crossing, which changes the
+#'   segments and so every order scheme.
 #'   Default \code{0.5}.
 #' @param prune_spur_length_cm Numeric. Remove terminal skeleton branches
 #'   ("spurs") shorter than this, in \strong{centimeters}, before any trait is
@@ -542,7 +545,8 @@ root_depth_metrics <- function(
 
   # ---------- branching-order settings ---------------------------------------
   order_scheme            = c("strahler_order", "order_from_base",
-                              "root_max_order_from_tip", "order_from_tip"),
+                              "root_max_order_from_tip", "order_from_tip",
+                              "topological_order"),
   diam_weight             = 0.5,
   prune_spur_length_cm    = 0,
   prune_spur_iter         = 1L,
