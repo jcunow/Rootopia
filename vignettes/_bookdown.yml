@@ -1,0 +1,6 @@
+# Figure captions in the HTML article read "Figure 1 Caption text.": the label
+# function sets the separator after the number to a single space. The PDF gets
+# the same layout from \captionsetup in the article's header-includes.
+language:
+  label:
+    fig: !expr function(i) paste0("Figure ", i, " ")

@@ -113,23 +113,19 @@ For this vignette we use the bundled example data so every step below runs:
 
 ```{r fig.alt=c("Binary root layer of a minirhizotron scan, roots in white, with the magnified region outlined.", "The same root layer magnified to native resolution.")}
 # 3-band RootDetector output; layer 2 is the root channel.
-data(seg_Oulanka2023_Session01_T067)
+data(seg_Oulanka2024_Session03_T054)
+dpi <- 300   # the scan resolution; every cm value below depends on it
 
 # Keep the full 3-band image (0/255) for the rotation and depth steps below.
-seg_img <- load_flexible_image(seg_Oulanka2023_Session01_T067,
+seg_img <- load_flexible_image(seg_Oulanka2024_Session03_T054,
                                output_format = "spatrast", scale = "none")
 
 # load_flexible_image() also selects the root channel and binarizes it to 0/1
 # in one call, so pixel sums and the void mask (abs(root_layer - 1)) are
 # meaningful.
-root_layer <- load_flexible_image(seg_Oulanka2023_Session01_T067,
+root_layer <- load_flexible_image(seg_Oulanka2024_Session03_T054,
                                   output_format = "spatrast",
                                   scale = "binary", select_layer = 2)
-
-# RGB scan (a different session of the same tube, for the color demo)
-data(rgb_Oulanka2023_Session03_T067)
-rgb <- load_flexible_image(rgb_Oulanka2023_Session03_T067,
-                           output_format = "spatrast", scale = "none")
 
 zoom_plot(root_layer, main = "Root layer (binary)", frac = 0.1)
 ```
@@ -186,7 +182,9 @@ the curvature of cylindrical tubes.
 ```{r fig.alt="Depth map in centimeters, shading from shallow at one end to deep at the other."}
 # `mask` flags foreign objects (e.g. tube edges / tape) to exclude from depth
 # attribution. In the RootDetector layers, layer 1 marks them.
-mask <- seg_img[[1]] > 0
+# Tape: on in layer 1 but not in layer 2. RootDetector draws tape red and
+# roots white, so layer 1 (red) carries both and layer 2 carries roots only.
+mask <- seg_img[[1]] > 0 & seg_img[[2]] == 0
 
 depth_map <- create_depthmap(
   img           = seg_img,
@@ -194,7 +192,7 @@ depth_map <- create_depthmap(
   geometry      = "tube",
   tube_thicc    = 7,       # cm — measure your own tube
   angle_from_vertical = 45, # degrees from vertical
-  dpi           = 150,
+  dpi           = dpi,
   start_soil    = 2.9,     # cm — from in-situ calibration
   center_offset = 0.5      # tube top halfway down the image
 )
@@ -267,7 +265,7 @@ skl <- skeletonize_image(root_layer, verbose = FALSE)
 
 # Traits for one specific depth slice (the 10 cm bin)
 skl_10cm <- depth_zoning(skl, depth_map = depth_bins, depth = 10)
-len_10cm <- root_length(skl_10cm, unit = "cm", dpi = 150, show_messages = FALSE)
+len_10cm <- root_length(skl_10cm, unit = "cm", dpi = dpi, show_messages = FALSE)
 len_10cm
 ```
 
@@ -282,7 +280,7 @@ length_by_depth <- do.call(rbind, lapply(depths, function(d) {
 
   data.frame(
     depth      = d,
-    rootlength = root_length(skl_d, unit = "cm", dpi = 150,
+    rootlength = root_length(skl_d, unit = "cm", dpi = dpi,
                                            show_messages = FALSE)
   )
 }))
@@ -290,7 +288,7 @@ length_by_depth <- do.call(rbind, lapply(depths, function(d) {
 depth_data <- merge(depth_data, length_by_depth, by = "depth")
 # Root length density: cm root per cm² of imaged tube wall in that bin
 depth_data$rootlength.density <- depth_data$rootlength /
-  ((depth_data$rootpx + depth_data$voidpx) / (150 / 2.54)^2)
+  ((depth_data$rootpx + depth_data$voidpx) / (dpi / 2.54)^2)
 head(depth_data)
 ```
 
@@ -305,7 +303,7 @@ diam_result <- root_diameter(
   root_layer,
   skeleton_img = skl,
   unit         = "cm",
-  dpi          = 150,   # not optional: the default is 300
+  dpi          = dpi,   # not optional: the default is 300
   select_layer = NULL
 )
 terra::ext(diam_result$diameter_rast) <- terra::ext(depth_bins)
@@ -316,8 +314,16 @@ colnames(diam_by_depth) <- c("depth", "avg.diameter")
 
 depth_data <- merge(depth_data, diam_by_depth, by = "depth")
 head(depth_data)
-# root thickness
-zoom_plot(diam_result$distance_map_rast, frac = 0.1)
+# Root thickness: distance from each root pixel to the nearest soil pixel.
+# Soil is 0 and the outermost root pixel 1, so the ramp spans the root values
+# only and soil, outside that range, is drawn in the flat colNA gray. The ramp
+# changes hue (thin blue, through magenta, to thick orange) far more than
+# lightness, so neither end fades into the background.
+dist_max  <- terra::global(diam_result$distance_map_rast, "max", na.rm = TRUE)[[1]]
+dist_cols <- grDevices::hcl(h = seq(265, 390, length.out = 100) %% 360,
+                            c = 85, l = seq(45, 65, length.out = 100))
+zoom_plot(diam_result$distance_map_rast, frac = 0.1,
+          col = dist_cols, range = c(1, dist_max), colNA = "gray92")
 ```
 
 ---
@@ -363,10 +369,20 @@ minirhizotron data is grid alignment: the RGB scan and the segmentation often
 come off the scanner on slightly different grids, and per-pixel masking
 (`rgb[seg == 0] <- NA`) requires identical grids. `terra::resample()` puts the
 RGB onto the segmentation grid; if your RGB and segmentation already share a
-grid you can skip it.
+grid you can skip it. Resampling matches the grids only: the RGB has to be the
+photograph the segmentation was made from, or the root mask selects the wrong
+pixels. The bundled RGB scan is the photograph the bundled segmentation was
+made from, on the same grid.
 
-```{r, eval=FALSE}
-# Align RGB to the segmented grid (skip if they already match)
+```{r}
+# The bundled RGB scan, a JPEG read as 0-1; tube_coloration() expects 0-255.
+rgb_file <- system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+                        package = "Rootopia")
+rgb <- load_flexible_image(rgb_file, output_format = "spatrast",
+                           scale = "to_255")
+
+# Align RGB to the segmented grid. The bundled pair already shares one grid,
+# so this changes nothing here; for your own scans it is the safe default.
 rgb_aligned <- terra::resample(rgb, root_layer, method = "bilinear")
 
 color_list <- lapply(depths, function(d) {
@@ -418,7 +434,7 @@ for comparing the *shape* of accumulation curves between tubes/plots.
 
 ```{r fig.alt="Cumulative root accumulation against depth."}
 # Cumulative root pixel count with depth, per tube
-depth_data$Tube <- "T067"   # add a grouping column if not already present
+depth_data$Tube <- "T054"   # add a grouping column if not already present
 
 depth_data$rootpx.cumulative <- root_accumulation(
   depth_data,
@@ -488,8 +504,8 @@ ggplot(depth_data, aes(x = depth, y =rootpx.density)) +
   coord_flip() +
   scale_x_reverse() +
   theme_minimal() +
-  labs(x = "Soil depth (cm)", y = "Root pixel density  (%)",
-       title = "Root length density profile")
+  labs(x = "Soil depth (cm)", y = "Root pixel density (%)",
+       title = "Root pixel density profile")
 ```
 
 ---

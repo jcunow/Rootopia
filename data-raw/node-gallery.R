@@ -33,7 +33,7 @@
 #
 # A ROOT HERE MEANS AN AXIS: a path the tracer read as going on through its
 # nodes. Its laterals are branches of it, not roots in their own right, so the
-# counts under each panel give the two separately, along with the junction
+# table the script prints gives the two separately, along with the junction
 # points: node 1 is one root with one branch, node 5 is two roots with one
 # junction, node 10 is three roots with six branches and three junctions.
 #
@@ -45,7 +45,9 @@
 # straight through and 0 turning a right angle, and a pair may be joined when
 # it scores below crossing_straight (default -0.5, so a root may bend by at
 # most 60 degrees). Of the ways to pair the arms, the one pairing the MOST arms
-# wins, ties going to the straightest total. An arm left over is a lateral,
+# wins, ties going to the lowest total of the dot product minus diam_weight
+# (default 0.5) times width similarity, min / max of the two widths, so
+# direction and width decide together. An arm left over is a lateral,
 # and the pair it leaves is held back from splicing so that the lateral stays
 # attached and the node is read as an ordinary junction. A node of three arms
 # is a junction to begin with, and assign_root_order() picks which two arms are
@@ -65,9 +67,10 @@
 #        holding it back for the laterals leaves the node a junction.
 #   5-7  crossings. The angle BETWEEN the two roots is not what is read: 5 and
 #        6 differ only in that angle and come out alike. 7 adds a width
-#        difference, and comes out alike again, because the pairing reads
-#        directions only. Its runner-up pairing, which keeps each root at one
-#        width and kinks both by 20 degrees, is 0.12 behind.
+#        difference. By direction alone the straight pairing would win by
+#        0.12 and join the 21 px arm on one side to the 9 px arm on the other;
+#        the width term keeps each root at one width instead, bending both by
+#        20 degrees, and wins by 0.45 (-2.88 against -2.43).
 #   8    an arm left over. The two crossing roots pair at -1 each, the lateral
 #        at 70 degrees pairs with nothing straight enough, so it is held as a
 #        lateral: 0.94 to the vertical arm against 0.34 to the horizontal, and
@@ -188,23 +191,23 @@ shapes <- list(
        arms = list(arm(  0, 17, "A"), arm(180, 17, "A"),
                    arm( 90, 17, "B"), arm(270, 17, "B"))),
 
-  list(label = "6  20 deg crossing, 4 arms",
+  list(label = "6  crossing at 20\u00b0, 4 arms",
        note = "the same case as shape 5, drawn as a narrow X",
        arms = list(arm(  0, 15, "A"), arm(180, 15, "A"),
                    arm( 20, 15, "B"), arm(200, 15, "B"))),
 
-  list(label = "7  20 deg crossing, thick by thin, 4 arms",
+  list(label = "7  crossing at 20\u00b0, thick by thin, 4 arms",
        note = "21 px and 9 px roots; straightness and thickness disagree",
        arms = list(arm(  0, 21, "thick"), arm(200, 21, "thick"),
                    arm(180,  9, "thin"),  arm( 20,  9, "thin"))),
 
-  list(label = "8  70 deg lateral on a crossing, 5 arms",
+  list(label = "8  lateral at 70\u00b0 on a crossing, 5 arms",
        note = "lateral nearer the vertical root; angle alone decides",
        arms = list(arm( 90, 19, "axis"),  arm(270, 19, "axis"),
                    arm(  0, 15, "cross"), arm(180, 15, "cross"),
                    arm( 70,  5, "lat"))),
 
-  list(label = "9  45 deg lateral on a crossing, 5 arms",
+  list(label = "9  lateral at 45\u00b0 on a crossing, 5 arms",
        note = "lateral exactly between the two roots; thickness decides",
        arms = list(arm( 90, 21, "thick"), arm(270, 21, "thick"),
                    arm(  0,  9, "thin"),  arm(180,  9, "thin"),
@@ -389,7 +392,7 @@ segment_colors <- function(et, grp) {
 # Diameters here are the drawn widths in pixels. The pipeline measures them
 # from the distance transform instead, so its numbers can differ slightly.
 spec_scores <- function(sh, diam_weight = 0.5, parent_thin_weight = 0.5,
-                        pair_diam_weight = 0) {
+                        pair_diam_weight = 0.5) {
   ang <- vapply(sh$arms, function(a) a$ang, numeric(1))
   dia <- vapply(sh$arms, function(a) a$d,   numeric(1))
   k   <- length(ang)
@@ -443,14 +446,21 @@ spec_scores <- function(sh, diam_weight = 0.5, parent_thin_weight = 0.5,
   line
 }
 
+# `tsc` scales every text size in the panel, and the top margin with it.
+# `wrap` breaks the heading at that many characters, into at most 2 lines,
+# and leaves out the note, the arm count and the root count, which the
+# drawing shows; the top margin then holds 2 lines in every panel,
+# so the images of one row line up.
 panel <- function(sh, et, grp, lines = NULL, head = sh$label,
-                  note = sh$note) {
+                  note = sh$note, tsc = 1, wrap = NULL) {
   img  <- sh$img
   dims <- dim(img$mask)
   bg <- img$mask; bg[bg == 0] <- NA
+  top_mar <- if (!is.null(wrap)) 2.8 * tsc else
+    (if (is.null(lines)) 3.0 else 5.4) * tsc
   terra::plot(terra::rast(bg), col = "grey84", breaks = c(0.5, 1.5),
               legend = FALSE, axes = FALSE,
-              mar = c(0.3, 0.3, if (is.null(lines)) 3.0 else 5.4, 0.3))
+              mar = c(0.3, 0.3, top_mar, 0.3))
 
   rid  <- grp$rid
   ob   <- grp$ord
@@ -477,14 +487,31 @@ panel <- function(sh, et, grp, lines = NULL, head = sh$label,
   if (!is.null(grp$n_junc) && grp$n_junc > 0L)
     txt <- paste0(txt, sprintf(", %d junction%s", grp$n_junc,
                                if (grp$n_junc == 1L) "" else "s"))
-  graphics::text(dims[2] / 2, 6, adj = c(0.5, 0), cex = 0.7, col = "grey20",
-                 labels = txt)
-  top <- if (is.null(lines)) 1.5 else 4.0
-  graphics::mtext(head, side = 3, line = top, cex = 0.72, font = 2)
-  graphics::mtext(note, side = 3, line = top - 0.9, cex = 0.58, col = "grey30")
+  if (is.null(wrap))
+    graphics::text(dims[2] / 2, 6, adj = c(0.5, 0), cex = 0.9 * tsc,
+                   col = "grey20", labels = txt)
+  if (!is.null(wrap)) {
+    # terra::plot() centers the image in a plot box that can be taller than
+    # it, so the text is stacked up from the top edge of the image: `base` is
+    # that edge in margin lines, negative when it lies inside the box.
+    pu   <- graphics::par("usr")
+    lh   <- graphics::par("mai")[3] / graphics::par("mar")[3]
+    base <- -(pu[4] - dims[1]) / diff(pu[3:4]) * graphics::par("pin")[2] / lh
+    hl <- strwrap(sub(", [0-9]+ arms$", "", head), wrap)
+    txt_l <- hl
+    y <- base + 0.3 * tsc + (rev(seq_along(txt_l)) - 1) * 1.05 * tsc
+    for (k in seq_along(txt_l))
+      graphics::mtext(txt_l[k], side = 3, line = y[k], cex = 0.78 * tsc,
+                      font = 2)
+    return(invisible(NULL))
+  }
+  top <- (if (is.null(lines)) 1.5 else 4.0) * tsc
+  graphics::mtext(head, side = 3, line = top, cex = 0.72 * tsc, font = 2)
+  graphics::mtext(note, side = 3, line = top - 0.9 * tsc, cex = 0.58 * tsc,
+                  col = "grey30")
   for (j in seq_along(lines))
-    graphics::mtext(lines[j], side = 3, line = 2.0 - (j - 1L), cex = 0.56,
-                    col = "grey15")
+    graphics::mtext(lines[j], side = 3, line = (2.0 - (j - 1L)) * tsc,
+                    cex = 0.56 * tsc, col = "grey15")
 }
 
 # ---------------------------------------------------------------------------
@@ -499,14 +526,16 @@ panel <- function(sh, et, grp, lines = NULL, head = sh$label,
 # rather than assumed.
 # ---------------------------------------------------------------------------
 
-open_png <- function(file, width, height) {
+# res sets the text size: a png of width w pixels is w / res inches wide, and
+# the Overview scales it to the text width (about 5 in in the PDF).
+open_png <- function(file, width, height, res = 150) {
   dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
   if (!dir.exists(outdir))
     stop("cannot create '", outdir, "' from '", getwd(),
          "'. Run this from the package root, or set outdir to an ",
          "absolute path.", call. = FALSE)
   grDevices::png(file.path(outdir, file), width = width, height = height,
-                 res = 150)
+                 res = res)
 }
 
 # which arm each segment is, from the direction of its far end
@@ -523,7 +552,7 @@ arm_index <- function(sh, et, size = 260L) {
 }
 
 # every way of pairing the arms, scored as P2 scores them, best first
-arm_pairings <- function(sh, pair_diam_weight = 0) {
+arm_pairings <- function(sh, pair_diam_weight = 0.5) {
   ang <- vapply(sh$arms, function(a) a$ang, numeric(1))
   dia <- vapply(sh$arms, function(a) a$d,   numeric(1))
   u   <- cbind(cos(ang * pi / 180), sin(ang * pi / 180))
@@ -621,16 +650,33 @@ ambiguity <- function(which = 6:9) {
 
 outdir <- "vignettes/figures"      # where the vignette looks for them
 
-gallery <- function(which = seq_along(shapes), ncol = 5L) {
+# `rows` lists the panels of each row, by position in `which`. The default
+# groups the gallery by kind of node: branch points (1-4), crossings (5-7),
+# and crossings with a lateral or a third root (8-10). Every panel spans two
+# columns of a grid twice as wide as the longest row, so all panels are the
+# same size and shorter rows sit centered.
+gallery <- function(which = seq_along(shapes),
+                    rows = list(1:4, 5:7, 8:10), tsc = 1) {
   use  <- shapes[which]
   fits <- lapply(use, function(sh) run(sh$img))
   grps <- lapply(fits, grouping)
 
-  nr <- ceiling(length(use) / ncol)
-  open_png("node_gallery.png", 520 * min(ncol, length(use)), 540 * nr)
+  rows <- lapply(rows, function(r) r[r <= length(use)])
+  rows <- rows[lengths(rows) > 0]
+  nc   <- max(lengths(rows))
+  lay  <- t(vapply(rows, function(r) {
+    pad <- nc - length(r)                 # empty half-panels on either side
+    c(rep(0L, pad), rep(r, each = 2L), rep(0L, pad))
+  }, integer(2L * nc)))
+
+  # At 330 dpi the figure is about 6.8 in wide and prints at about 0.75 of
+  # that on the PDF page, which puts the smallest text near 7 pt. A row is
+  # the image height plus the 2.8-line top margin.
+  open_png("node_gallery.png", 560 * nc, 700 * length(rows), res = 330)
   on.exit(grDevices::dev.off(), add = TRUE)
-  graphics::par(mfrow = c(nr, min(ncol, length(use))))
-  for (i in seq_along(use)) panel(use[[i]], fits[[i]], grps[[i]])
+  graphics::layout(lay)
+  for (i in unlist(rows)) panel(use[[i]], fits[[i]], grps[[i]], tsc = tsc,
+                                wrap = 22)
 
   tab <- do.call(rbind, lapply(seq_along(use), function(i) {
     ob <- grps[[i]]$ord; rid <- grps[[i]]$rid

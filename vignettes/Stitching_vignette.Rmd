@@ -85,17 +85,17 @@ Understanding them is enough to understand every setting below.
 
 ## Demo: slice a real scan and stitch it back
 
-`rgb_Oulanka2023_Session03_T067` is a real RGB tube scan. We cut it into
+The bundled RGB example (`rgb_Oulanka2024_Session03_T054.jpg`) is a real tube scan. We cut it into
 overlapping pieces, save them as a little "tube" folder, and let
 `stitch_root_scans()` reassemble it — exactly the path your own scans take.
 
 ```{r load-real}
-data("rgb_Oulanka2023_Session03_T067")
+rgb_file <- system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+                        package = "Rootopia")
 
 # load to an (H, W, C) array; downsampled here only to keep the vignette light
-img <- load_flexible_image(rgb_Oulanka2023_Session03_T067,
-                           output_format = "array", normalize = FALSE)
-img <- img[seq(1, nrow(img), 3), seq(1, ncol(img), 3), , drop = FALSE]
+img <- load_flexible_image(rgb_file, output_format = "array", scale = "none")
+img <- img[seq(1, nrow(img), 6), seq(1, ncol(img), 6), , drop = FALSE]
 dim(img)                                   # rows (rotation) x cols (length) x RGB
 ```
 
@@ -110,13 +110,13 @@ length(pieces)                             # number of overlapping frames
 ```
 
 ```{r write-tube, eval = has_png}
-# save the pieces as one tube ("T067") in a temp folder, as if freshly scanned
+# save the pieces as one tube ("T054") in a temp folder, as if freshly scanned
 d  <- file.path(tempdir(), "stitch_demo")
 dir.create(d, showWarnings = FALSE)
 sc <- if (max(img, na.rm = TRUE) > 1) 255 else 1
 for (i in seq_along(pieces)) {
   png::writePNG(pmin(pmax(pieces[[i]] / sc, 0), 1),
-                file.path(d, sprintf("Oulanka_T067_%02d.png", i)))
+                file.path(d, sprintf("Oulanka_T054_%02d.png", i)))
 }
 list.files(d)
 ```
@@ -125,7 +125,7 @@ list.files(d)
 res <- stitch_root_scans(d, pattern = ".png", edge_width = 2L * ov,
                          vertical_region = nrow(img), vertical_offset = 0,
                          report = TRUE, verbose = FALSE)
-mosaic <- res$mosaics[["T067"]]
+mosaic <- res$mosaics[["T054"]]
 dim(mosaic)            # reconstructed length
 res$report             # per-join dx, dy, peak (confidence), overlap
 ```

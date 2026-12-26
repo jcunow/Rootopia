@@ -36,7 +36,9 @@ Every module follows the same four-part shape:
 * **The rules** — the decisions the code makes, stated exactly. If a number in
   your results surprises you, the explanation is here.
 * **Collapsed sections** — the algorithm itself, and the edge cases. Open them
-  when you need them; skip them otherwise.
+  when you need them; skip them otherwise. Where a rule was chosen by testing,
+  a section *How this was tested* gives the test, on synthetic images drawn so
+  that the right answer is known, and what it found.
 
 Edge cases are deliberately kept out of the main text. They matter when
 something goes wrong, and they get in the way when it does not.
@@ -172,6 +174,42 @@ physical speck whether a scan is 300 or 1200 dpi. Use
 `report_image_components()` first to see the actual size distribution rather
 than guessing a threshold.
 
+**Shape, optionally.** Size alone drops a short root fragment along with a
+speck, and keeps a large air bubble or soil grain. Two tests, both off by
+default, look at shape instead:
+
+```
+keep_elongated = TRUE     a region up to drop_objects_upto is deleted only
+                          if its elongation is at most 3
+drop_blobs_upto_fill = f  a region of at least blob_min_size is deleted
+                          if its fill is at most f
+```
+
+*Elongation* is the ratio of the principal axes of the region's pixel cloud,
+from its second moments; a disk is 1, and a straight rod reads about 10% below
+its length-to-width ratio. It is meaningful for small regions only, because a
+branched root system reads as round. *Fill* is the area over `pi * r^2`, with
+`r` the largest distance-transform value in the region: about 1 for a disk and the axis ratio for an oval, while any root, straight or
+branched, is long compared with its widest point and lies far above 1.
+
+
+<details>
+<summary><b>How this was tested</b></summary>
+
+A gallery of isolated pieces of known aspect ratio, and a synthetic scene of 12
+roots, 10 branched roots, 8 crossings, 25 short root fragments, 30 specks and
+15 round blobs. Size alone (up to 120 px) kept every root, no fragment and
+every blob. Size plus elongation at most 3 kept all 25 fragments; adding fill
+at most 3 for regions of 100 px or more removed all 15 blobs as well, and was
+the only rule that got every object right. Because elongation reads about 10%
+below the drawn aspect ratio, the cut at 3 keeps fragments longer than about
+3.5 widths.
+
+```{r tested-clean-shape, eval = file.exists("figures/trial_clean_shape_gallery.png"), echo = FALSE, out.width = "100%", fig.cap = "Decisions against known shape. Top block: root pieces of radius 1.5 px, aspect ratio 1 to 8, at four angles, dropped if small and elongation is at most 3. Lower blocks: blobs of radius 6 and 10 px, aspect ratio 1 to 4, dropped if fill is at most 3. Red frame dropped, green kept; the blue label marks the threshold.", fig.alt = "Grid of small shapes in red or green frames, switching from red to green as their aspect ratio grows."}
+knitr::include_graphics("figures/trial_clean_shape_gallery.png")
+```
+</details>
+
 <details>
 <summary><b>Under the hood</b></summary>
 
@@ -187,7 +225,7 @@ morphology. See `?clean_image` for the kernel options.
 | Situation | What happens |
 |---|---|
 | Image has no cells | Stops |
-| `fill_holes_upto` / `drop_objects_upto` left `NULL` | Every hole is filled / every candidate speck is deleted |
+| `fill_holes_upto` / `drop_objects_upto` left `NULL` | That step is skipped; `Inf` fills every hole / deletes every region |
 | Non-binary input to `clean_image()` | Binarized on load |
 | Unsupported file extension | Stops, listing the supported ones |
 </details>
@@ -204,10 +242,14 @@ from it.
 #### The flow
 
 ```{r}
-# one level for the whole image. `img` must be a SpatRaster, and
-# select_layer = NULL thresholds a single-layer grayscale image.
-bw <- image_threshold(img, threshold = 0.3, method = "global",
-                      select_layer = NULL)
+# one level for the whole image, read from its histogram (the default).
+# `img` must be a SpatRaster, and select_layer = NULL thresholds a
+# single-layer grayscale image.
+bw <- image_threshold(img, select_layer = NULL)
+
+# one level for the whole image, set by hand; a threshold given without a
+# method selects method = "global"
+bw <- image_threshold(img, threshold = 0.3, select_layer = NULL)
 
 # a level that follows the local brightness
 bw <- image_threshold(img, method = "adaptive", adaptive_k = 1.15,
@@ -221,13 +263,54 @@ neighborhood.** The two decisions are
 
 ```
 global    foreground  <=>  pixel >= threshold  * max(image)
+otsu      foreground  <=>  pixel >= the histogram cut of greatest between-class variance
 adaptive  foreground  <=>  pixel >= adaptive_k * mean(box around pixel)
 ```
+
+With `invert = TRUE` each comparison turns round (`<=`, and the adaptive level
+is divided by `adaptive_k`), for dark roots on a bright background.
 
 Global needs even illumination, because one level has to be right everywhere.
 A flatbed scan with a bright center and dark corners has no such level.
 Adaptive replaces that one global reference with a local one, and the two
 constants defining the local reference each have a hard constraint.
+
+**Otsu reads the global level from the image.** The pixel values are binned
+into 256 bins, and every bin edge is tried as the cut. Each cut splits the
+pixels into two groups with counts `w0`, `w1` and means `m0`, `m1`; the cut
+kept is the one maximizing `w0 * w1 * (m0 - m1)^2`, the variance between the
+two groups (Otsu 1979, *IEEE Transactions on Systems, Man, and Cybernetics* 9:
+62-66). That assumes two populations, root and
+background, which a tray of one color provides, and it means the level moves
+with the scan: a session scanned brighter gets a higher cut without retuning.
+It still needs even illumination, as any single level does, and on soil, where
+the background is several populations, the cut falls between soil types as
+readily as between root and soil.
+
+
+<details>
+<summary><b>How this was tested</b></summary>
+
+Synthetic 8-bit scans of dark roots on a bright tray, with fine roots as dark
+as thick ones, swept over root cover, tray brightness and dust, and synthetic
+soil scenes swept over cover, texture, grains and a brightness gradient.
+Compared were a fixed cut, the global and adaptive methods, Otsu and a
+two-Gaussian fit, scored as the intersection over union (IoU) with the drawn
+roots. On scans Otsu agreed best: IoU 0.84-0.92 over cover, and 0.88 at every
+tray brightness, where a fixed cut fell to 0.11 on the darkest tray. The
+two-Gaussian cut kept every fine root but widened all roots (IoU 0.55-0.62),
+and dust lowered every method. On soil no method was reliable: Otsu reached
+0.65-0.82 at 5-20% cover but 0.15-0.44 at low cover or under a strong
+gradient.
+
+```{r tested-threshold-tray, eval = file.exists("figures/trial_threshold_scan_tray.png"), echo = FALSE, out.width = "100%", fig.cap = "Scans at four tray brightnesses. Columns: histogram with each method's cut, the image, the drawn roots, then each method's result: root called root, soil called root, root called soil.", fig.alt = "Rows of histograms, scan images and thresholded results for each method at four tray brightness levels."}
+knitr::include_graphics("figures/trial_threshold_scan_tray.png")
+```
+
+```{r tested-threshold-soil, eval = file.exists("figures/trial_threshold_soil_cover.png"), echo = FALSE, out.width = "100%", fig.cap = "Soil scenes at increasing root cover, laid out as above.", fig.alt = "Rows of histograms, soil images and thresholded results at increasing root cover."}
+knitr::include_graphics("figures/trial_threshold_soil_cover.png")
+```
+</details>
 
 **`adaptive_k` must exceed 1, and that is arithmetic rather than taste.** Take
 a window with no root in it. The mean over that window *is* the background
@@ -258,22 +341,22 @@ computed as a pass over rows and a pass over columns rather than one square
 kernel. The work per pixel is proportional to `window_size`, not to its square,
 so there is no speed argument for a window too small to work.
 
-**Neither method can separate root from soil of the same brightness.** Both
-mark pixels brighter than a reference, so a brightness threshold is only ever a
+**No method can separate root from soil of the same brightness.** All three
+mark pixels on one side of a reference, so a brightness threshold is only ever a
 brightness threshold. When root and soil are about equally bright the useful
 range for `adaptive_k` closes -- the margin the noise demands exceeds what the
-contrast allows -- and no value works. The bundled minirhizotron scan is that
-case: against the segmentation shipped with it, its roots are not reliably
-brighter than the surrounding soil, and the soil's texture varies more than
-root differs from soil. Tuning cannot rescue it. This is a property of the
-image, not of the implementation, and it is why Rootopia expects a segmentation
+contrast allows -- and no value works. Tuning cannot rescue such an image.
+This is a property of the image, not of the implementation, and it is why Rootopia expects a segmentation
 from a trained model such as RootDetector rather than offering to produce one.
-Check it on your own images before reaching for either method: if roots are not
-visibly brighter than their surroundings, no threshold here will find them.
+Check it on your own images before reaching for any of the methods: if roots
+are not visibly brighter or darker than their surroundings, no threshold here
+will find them.
 
 **`threshold` is not the adaptive multiplier.** `threshold` is a fraction of
 the global maximum, between 0 and 1, and is used by `method = "global"` and by
-`deblur = TRUE`. `adaptive_k` is a multiple of a local mean and lives above 1.
+`deblur = TRUE`, which take 0.4 when it is left `NULL`. Giving `threshold`
+without `method` selects `method = "global"`; with no `threshold` the default
+`method = "otsu"` applies. `adaptive_k` is a multiple of a local mean and lives above 1.
 Passing `threshold` alongside `method = "adaptive"` warns rather than being
 quietly ignored.
 
@@ -305,8 +388,10 @@ halo in a two-layer segmented image.
 | `adaptive_k` at or below 1 | Runs, with a warning that a root-free window will come back half foreground |
 | `adaptive_k` not a single finite positive number | Stops |
 | `threshold` given with `method = "adaptive"` | Warns; `adaptive_k` is used |
+| `threshold` given with `method = "otsu"` | Warns; the histogram cut is used |
+| `threshold` given, `method` left out | Global cut at that fraction, no warning |
 | Root and background equally bright | Runs and returns nearly nothing useful; no multiplier fixes it |
-| Roots darker than the background | Not detectable by either method, which mark bright pixels only |
+| Roots darker than the background | `invert = TRUE` keeps the darker side |
 | Raster is entirely `NA` | Stops |
 | `select_layer` is `NULL` on a multilayer image | The mean of all layers is thresholded |
 | `binary_01 = FALSE` | Output is 0 and the input's maximum, not 0 and 1 |
@@ -441,6 +526,40 @@ at `?detect_skeleton_points`.
 because that is where connectivity lives, but can return either the cleaned
 skeleton or the cleaned solid mask.
 
+A length cut alone treats thick and thin roots alike, but a spur starts at the
+center line, so on a thick root it is long before it sticks out at all. The
+third test is therefore relative to the root a branch sits on:
+
+```
+protrusion ratio = (L - r) / r
+L   length of the terminal segment, junction stub included
+r   distance transform at its junction: the radius of the parent there
+```
+
+`L - r` is the part outside the parent's surface. A terminal segment whose
+ratio is below `min_protrusion_ratio` (default 0.5) is removed: a bump that
+sticks out by less than half the parent's radius. On a thin root the same
+length sticks out several radii and is kept. Only segments with exactly one
+free end are tested; an isolated piece has no parent. `min_protrusion_ratio =
+0` switches the test off.
+
+
+<details>
+<summary><b>How this was tested</b></summary>
+
+435 cases: laterals of 6 to 40 px on parents of radius 2 to 12 px, bumps of 2
+to 6 px on the outline, and rough edges, under length cuts of 6, 12 and 16 px
+and protrusion ratios of 0.2 and 0.5. The rule defines what a spur is, so the
+test reports what each rule keeps rather than right and wrong. A length cut
+of 12 px removed 92% of bump spurs and 29% of laterals; 16 px removed every
+bump and 41% of laterals. A protrusion ratio of 0.5 removed every bump and
+rough-edge spur, and 12% of laterals, mostly short ones on thick parents.
+
+```{r tested-prune, eval = file.exists("figures/trial_prune_rules.png"), echo = FALSE, out.width = "100%", fig.cap = "What each rule keeps. Rows within a block: parent radius 2, 5 and 12 px; columns: bumps of height 2 to 6 px, then laterals of length 8 to 40 px. Black is kept, red removed.", fig.alt = "Seven blocks of small panels showing a vertical parent root with a bump or lateral, with removed parts drawn in red."}
+knitr::include_graphics("figures/trial_prune_rules.png")
+```
+</details>
+
 <details>
 <summary><b>Under the hood — the thinning table</b></summary>
 
@@ -474,7 +593,7 @@ return to their true thickness while the spur's body is gone.
 | Multi-layer raster | First layer used, after `select_layer` is applied |
 | Input is not binary | `load_flexible_image(scale = "binary")` converts it first |
 | Thinning does not converge | Stops after `max_iter` (default 200) passes |
-| `prune_skeleton()` given no mask | Runs, but diameters collapse to ~1 px, so `min_diameter` is meaningless |
+| `prune_skeleton()` given no mask | Runs, but diameters collapse to ~1 px, so `min_diameter` and the protrusion ratio are meaningless |
 </details>
 
 ### Branching order
@@ -509,24 +628,28 @@ trace_segments()        skeleton -> segments and nodes
    |
 .splice_passthrough()   dissolve nodes that are not real branch points
    |
+merge split crossings   join two junctions that are one crossing
+   |
 resolve_crossings()     separate roots that merely cross
    |
 prune_terminal_segments()   optional, off by default
    |
 build_edge_table()      measure length and diameter per segment
-   |
+   |                    (and mean color, if `rgb` is given)
 compute_tip_order()     assign order_from_tip
-   |
-compute_strahler_order()    assign strahler_order
+   |                    (on a copy with loops opened, unless open_cycles = FALSE)
+compute_strahler_order()    assign strahler_order and topological_order
    |
 assign_root_order()     group segments into roots; root_max_order_from_tip,
-                        order_from_base
+   |                    order_from_base
+crowns                  optional: re-seed order_from_base, strahler_order
+                        and topological_order
 ```
 
 Then `convert_root_units()` rescales to cm, `summarize_orders()` aggregates, and
 `order_classification_map()` paints the result back onto the image.
 
-Those eight steps are internal — they are named here so the order of operations
+Those steps are internal — they are named here so the order of operations
 is visible, not because you call them. The two entry points are
 `branch_order_map()` and, if you want the segment table in pixels without the
 unit conversion and summary, `root_graph_pipeline()`.
@@ -545,9 +668,9 @@ each end that lands on a merged junction, reaching from the segment's last pixel
 to the center of the junction cluster. Without that stub, every branch point
 would quietly eat about a pixel of root from each arm that meets it.
 
-**Four order schemes are always computed**, and they answer different
+**Five order schemes are always computed**, and they answer different
 questions. Read the column name as *what gets the number*, then *where the
-counting starts*: two of them label a single graph segment, two label a whole
+counting starts*: three of them label a single graph segment, two label a whole
 continuous root.
 
 Per segment:
@@ -560,6 +683,10 @@ Per segment:
 * `strahler_order` — the same peeling under the strict rule: the number rises
   only where two children share the highest order. A lone thin lateral joining
   a thick axis leaves the axis where it was.
+* `topological_order` — the same peeling, summing instead of taking the
+  highest: a terminal segment is 1 and every other segment is the sum of its
+  children. A segment therefore holds the number of tips beyond it, and the
+  basal segment the number of tips of its root system.
 
 Per continuous root:
 
@@ -568,13 +695,17 @@ Per continuous root:
   *largest* `order_from_tip` found along it. Because that column never falls as
   you move basally, the largest value is simply the one at the root's basal end.
   So a thick main axis keeps its high number all the way out to its tip instead
-  of dropping to 1.
+  of dropping to 1. Because `order_from_tip` rises at every junction along a
+  root too, an axis with four unbranched laterals is 5 and its laterals are 1:
+  the orders present can skip numbers. This is not `order_from_base` counted
+  the other way round.
 * `order_from_base` — generation counting. The thickest root in each
   disconnected piece of the image is order 1; its laterals are 2, theirs 3, and
-  so on. Independent of how deep any one subtree runs.
+  so on. Independent of how deep any one subtree runs. A crown, given through
+  `crowns`, replaces the thickest root as order 1 (below).
 
-`order =` only chooses which of the four labels the summary and the map; all
-four are always present in `res$edges`.
+`order =` only chooses which of the five labels the summary and the map; all
+five are always present in `res$edges`.
 
 Because a per-root column repeats the same number on every segment of that
 root, averaging it across segments weights long roots more heavily than short
@@ -592,23 +723,55 @@ them.
 ecologists use, and they disagree about which end counts as one, so a number on
 its own is ambiguous unless you say which scheme produced it:
 
-* the **morphometric** (also stream-order) classification numbers the most
-  distal segments first-order and works inward — the direction `order_from_tip`
-  and `strahler_order` count in, with `strahler_order` following the strict
-  stream-order rule;
-* the **topological** classification also starts at the tips but adds the orders
-  of the two child links at a junction instead of taking the higher one;
-* the **developmental** classification starts at the parent axis, so the most
-  distal roots carry the *highest* number — the direction `order_from_base`
-  counts in.
+* the **morphometric** (also stream-order, or centripetal) classification
+  numbers the most distal segments first-order and works inward (their
+  Fig. 4b) — `strahler_order`. `order_from_tip` counts in the same direction
+  but rises at every junction, so it is not this classification;
+* the **topological** classification also starts at the tips but sums the
+  orders of the child links, so the highest number is the number of root tips
+  (their Fig. 4c) — `topological_order`;
+* the **developmental** (centrifugal) classification numbers the tap, basal or
+  shoot-borne root 0, its laterals 1, theirs 2, so the most distal roots carry
+  the *highest* number (their Fig. 4a) — `order_from_base`, which numbers the
+  main axis 1 and so equals the developmental order plus 1.
+
+`root_max_order_from_tip` matches none of the three.
 
 Freschet *et al.* note that "first-order root" is used contradictorily between
 these schemes, and in their own handbook it refers to the most distal root, the
-root tip. Rootopia takes no side: it reports all three columns and leaves the
+root tip. Rootopia takes no side: it reports all five columns and leaves the
 choice of scheme to you. One caveat on the mapping: Rootopia's `order_from_base`
 picks the order-1 axis by thickness in each connected component, not by
 knowing which root germinated first, so it reproduces the developmental
 *direction* of counting without reconstructing development.
+
+**Where the base is.** `order_from_base` starts at one root per connected
+piece, and `strahler_order` and `topological_order` hold back one free end per
+piece as the base, so that the basal axis is scored last. By default both take the thickest: the
+thickest root, and the free end of the thickest terminal segment. That goes
+wrong where a lateral is thicker than its axis, or where the base lies outside
+the image. Along a root of even width, its two free ends are about equally
+thick and the choice between them is arbitrary. A base at the wrong end
+reverses `strahler_order` and `topological_order` along the main axis, while
+`order_from_base` can still be right. `pick_crowns()` records one click per piece, and `crowns` takes
+them as row and column of the input image:
+
+```{r}
+crowns <- pick_crowns(c("scan_01.png", "scan_02.png"), out_csv = "crowns.csv")
+res <- branch_order_map(skel, mask = cleaned, order = "order_from_base",
+                        crowns = crowns[crowns$file == "scan_01.png", c("row", "col")])
+attr(res$edges, "crowns")    # which root and which end each click seeded
+```
+
+A click is taken to the piece of mask it lands on (the nearest root pixel
+within `crown_snap_px`, default 30), then to that piece's nearest skeleton
+pixel, its segment and the root the segment belongs to. That root becomes
+order 1 of `order_from_base`, and its free end nearest the click becomes the
+base for `strahler_order` and `topological_order`, so a click anywhere along
+the upper half of a main axis seeds its upper end. A second click on the same piece is ignored with a
+message. A click on a root with no free end, one whose ends all meet other
+roots, seeds `order_from_base` only, also with a message. `order_from_tip` and `root_max_order_from_tip` count from the tips and
+do not change.
 
 **Grouping segments into roots.** At a junction with three or more arms, two of
 them are judged to be the same root continuing through, and the rest are
@@ -672,10 +835,64 @@ Segments whose order could not be determined are excluded and counted in
 `attr(., "n_unordered")` — check it when a total looks low.
 
 **Crossings versus branches.** Where two roots cross in the image they form a
-node with four arms, but they are not connected in reality. At such nodes the
-three possible pairings are scored by straightness and the straightest is
-chosen, but only if *both* of its pairs are straighter than `crossing_straight`
-(default ≈ 120°). Otherwise the node is left as a branch point.
+node with four arms, but they are not connected in reality. A pair of arms can
+be joined through the node only if it is straighter than `crossing_straight`
+(default ≈ 120°), and a crossing is resolved only if *both* pairs of a pairing
+qualify. Otherwise the node is left as a branch point. Among the pairings that
+qualify, the one chosen minimizes
+
+> direction + `diam_weight` × (−width similarity), summed over its pairs
+
+where direction is the dot product of the two arms' directions (−1 straight
+through) and width similarity is the thinner arm's median radius divided by the
+thicker one's. At a shallow crossing the two pairings are nearly equally
+straight; the width term then keeps each root at its own width, so a thick root
+that bends by 20° where a thin one crosses it stays one root. `diam_weight = 0`
+pairs by direction alone. Because joining arms at a crossing changes the
+segments themselves, `diam_weight` affects every order scheme there, not only
+the per-root columns.
+
+**Split crossings.** Thinning often does not leave a crossing as one node: two
+roots that overlap over some length become two three-armed junctions joined by
+a short bridge segment. Before crossings are resolved, such a pair is merged
+into one four-armed node when all of the following hold:
+
+1. no arm is a spur, i.e. ends in a tip within 1.5 root widths of its junction;
+2. the four arms form two straight pairs that each run through the bridge;
+3. the two pairs have similar widths, `(w1 + 1) / (w2 + 1)` of at least 0.5;
+4. they cross at 20° or more;
+5. the bridge is no longer than a true crossing of those two roots leaves.
+
+The last limit comes from the geometry. Two roots of widths `w1` and `w2`
+crossing at angle `θ` overlap in a parallelogram whose long diagonal is
+`sqrt(a^2 + b^2 + 2 a b cos θ)`, with `a = w1 / sin θ` and `b = w2 / sin θ`;
+thinning turns that diagonal into the bridge, shortened at both ends. On
+synthetic crossings of radius 2 to 8 px the shortening measured 1.0 to 1.35
+root widths, and the limit subtracts 0.75, so it sits a little above every
+measured crossing. A flat crossing thus gets a long allowance and a steep one
+a short allowance, and all limits are in root widths, so they hold at any scan
+resolution. The width test (3) keeps two thin laterals leaving a thick axis
+on opposite sides from being read as one root crossing it; a thin root that
+really crosses a thick one stays two branch points for the same reason. Where
+two candidate bridges share a junction, only the shorter is merged.
+`merge_split_crossings = FALSE` switches the step off.
+
+
+<details>
+<summary><b>How this was tested</b></summary>
+
+Two equal roots crossing at 90° to 30° at radius 2, 4 and 8 px, a thin root
+crossing a thick one, two thin laterals leaving a thick axis on opposite
+sides, and the bundled minirhizotron and flatbed scans. Every synthetic
+crossing from 90° to 30° at every radius resolved into two roots, and the
+bilateral laterals were never merged; a merged crossing measured 2-5% long.
+On the cleaned minirhizotron scan 32 of 799 bridges were merged; on the
+flatbed scan none, all 46 rejected as spurs.
+
+```{r tested-split-x, eval = file.exists("figures/trial_split_x_oulanka.png"), echo = FALSE, out.width = "100%", fig.cap = "Bridges on the cleaned minirhizotron scan. Top: all bridges, green merged, orange not. Tiles: merged bridges (green frame) and bridges rejected for a flat angle (orange), with the bridge in red and the two arm pairs in blue and purple; the title gives the crossing angle, the bridge length L and the limit, in root widths w.", fig.alt = "Map of a minirhizotron skeleton with bridge sites marked, and twenty magnified tiles of merged and rejected bridges."}
+knitr::include_graphics("figures/trial_split_x_oulanka.png")
+```
+</details>
 
 <details>
 <summary><b>Under the hood — why crossings are genuinely ambiguous</b></summary>
@@ -688,11 +905,14 @@ both right.
 requires the two candidate through-roots to be within that thickness ratio of
 each other before accepting a crossing. Raising it fixes the bilateral-branch
 case and breaks the crossing case. Set it only if your material has more
-bilateral branching than fine-over-coarse crossing.
+bilateral branching than fine-over-coarse crossing. Widths are compared as
+`(w1 + 1) / (w2 + 1)` px: widths count whole pixels, so at 2-5 px a one-pixel
+difference alone would otherwise halve the ratio.
 
-Note also that only nodes with *exactly* four arms are examined. Nodes with five
-or more are counted and reported under `verbose = TRUE`, but left intact — they
-are then read as one continuation plus several laterals.
+Nodes with four to eight arms are examined; an arm left without a partner is a
+lateral. Nodes with more than eight arms are counted and reported under
+`verbose = TRUE`, but left intact — they are then read as one continuation
+plus several laterals.
 </details>
 
 <details>
@@ -708,13 +928,79 @@ to about 1 px, and every diameter-dependent rule above — the continuation
 choice, `order_from_base`'s thickest-root seed — degenerates with it.
 </details>
 
+**Loops, for ordering only.** Touching roots close loops in the network, and
+peeling from the tips never reaches a segment on a loop; `strahler_order` and
+`topological_order`, which also hold the base back, leave the path from the
+base to the loop unscored too. `open_cycles = TRUE`, the default, scores
+`order_from_tip`, `strahler_order` and `topological_order` on a copy of the network in which every loop is open:
+
+* *which segment* — a spanning forest is grown thickest segment first; a
+  segment whose two ends are already connected would close a loop, so the
+  thinnest link of each loop is the one opened;
+* *which end* — the end where that segment is thinner, since a root tapers
+  toward its tip and the tip is the end that touched. Thickness is the mean
+  distance transform over 15-35% and 65-85% of the segment's length, clear of
+  the swollen junctions at both ends. Where the two differ by less than
+  0.25 px, the taper is below what the pixels resolve, and the end whose
+  neighboring segments are thicker is opened instead.
+
+The opened segment is unhooked at that end, which makes the end a tip, and is
+ordered like any lateral. Rows, lengths and diameters are untouched, and
+`cycle_cut` marks the opened segments. `network_metrics()` still counts the
+loops, because it reads the network itself.
+
+
+<details>
+<summary><b>How this was tested</b></summary>
+
+Each scene was drawn twice, with roots touching and with them 5 px apart; the
+orders of the separated roots are the reference. Roots taper toward the tip.
+Without opening, 33-85% of root length had no Strahler order. Unhooking at the
+end where the segment is thinner matched the reference best: 0.4-1.8% of root
+length at another order on five of six fixed scenes, 0.8-2.4% on average over
+60 random ones, and no segment away from the loop changed. Removing the
+segment instead left 3.7-36% at another order. The exception is a true
+crossing left unresolved, where 13.7% was off: a crossing is not a touch, and
+the rule has no right end to pick there.
+
+```{r tested-cycles, eval = file.exists("figures/trial_dissolve_cycles_scenes.png"), echo = FALSE, out.width = "100%", fig.cap = "Opening loops, by rule. Each row is one scene: the roots apart (reference), the loop left as it is, and four ways to open it. Colors are Strahler orders, red is no order, a cross marks the opened end and a circle where the roots touch; the footer gives the share of length at another order than the reference.", fig.alt = "Six rows of branching root drawings colored by order, comparing a reference, an unordered loop and four opening rules."}
+knitr::include_graphics("figures/trial_dissolve_cycles_scenes.png")
+```
+</details>
+
+**Segment color.** With a color image on the same grid, `rgb = rgb_image`
+adds `mean_R`, `mean_G` and `mean_B` per segment: the mean of each layer over
+the segment's skeleton pixels, in the image's own value range. Near a junction
+a lateral's skeleton runs inside its parent and picks up the parent's color,
+so pixels within the junction radius plus 1 px of any junction are left out;
+a segment lying entirely within such zones keeps all its pixels. On synthetic
+roots of radius 2 px or more the skeleton mean is within 1-2 units of the
+drawn 8-bit color. It fails where the root is 1 px in radius, or the scan is
+blurred over about 2 px, because the skeleton pixel then mixes in the soil
+beside it.
+
+
+<details>
+<summary><b>How this was tested</b></summary>
+
+Laterals of known color on an axis of another color, over soil, swept over
+lateral radius, length, blur and soil noise, comparing three pixel sets: the
+skeleton away from junctions, the whole root body and the body's core. The
+skeleton was closest, within 1-2 units from radius 2 px up, against 13-26 for
+the whole body, whose edge pixels mix with soil.
+
+```{r tested-color, eval = file.exists("figures/trial_segment_color_radius.png"), echo = FALSE, out.width = "100%", fig.cap = "Drawn and measured color per lateral at radius 1 to 5 px. Swatches: the drawn color, then the mean over the skeleton, the body and the core, with the error in RGB units beneath.", fig.alt = "Synthetic roots of several colors with swatches comparing drawn and measured colors."}
+knitr::include_graphics("figures/trial_segment_color_radius.png")
+```
+</details>
+
 <details>
 <summary><b>Edge cases</b></summary>
 
 | Situation | What happens |
 |---|---|
 | Image has no roots | Warning, empty result, no `class_map` |
-| A ring with no tips (a genuine loop) | Those segments get `NA` order and a warning; they are excluded from summaries and counted in `attr(., "n_unordered")` |
+| A ring with no tips (a genuine loop) | With the default `open_cycles = TRUE`, cut once and ordered (see *Loops, for ordering only*). With `open_cycles = FALSE`, those segments get `NA` order and a warning; they are excluded from summaries and counted in `attr(., "n_unordered")` |
 | A solid mask passed as `skel` | Coverage check warns: nearly every pixel looks like a junction, so the graph comes out near-empty |
 | Two separate root systems in one image | Each connected piece gets its own order-1 seed; they do not share numbering |
 | A node with exactly two arms | Not a branch point — it is a bend or a thinning artifact, and the two arms are spliced back into one segment |
@@ -1343,7 +1629,26 @@ picks its legend from the data — a handful of small integers gets one labeled
 swatch per class, anything else gets a color ramp with a scale bar — so the
 same call works for branch orders and for continuous quantities such as the
 transport columns. Segments with no value are drawn in red, which makes
-failures visible instead of silently absent.
+failures visible instead of silently absent. An image larger than `max_side`
+is shrunk by block maximum (`shrink = "max"`, the default): a display pixel
+shows a segment whenever any pixel of its block does, so 1-px skeleton lines
+stay visible, and where two values share a block the higher is shown.
+`shrink = "sample"` leaves the shrinking to the graphics device, which keeps
+one pixel per block and can drop thin lines.
+
+
+<details>
+<summary><b>How this was tested</b></summary>
+
+A 2400 px scene of 65 lines, 7 parallel pairs and 6 thin mask roots, shrunk by
+2, 4 and 8. Shrunk by 8, plain resampling lost 49 of the 65 lines; the block
+maximum kept all of them in their own color, and on a 6000 px scene it was
+also faster (4.1 s against 11.3 s).
+
+```{r tested-overlay, eval = file.exists("figures/trial_plot_cap_variants.png"), echo = FALSE, out.width = "100%", fig.cap = "One pair of lines, one thin mask root and one line on a root, shrunk to 1/2, 1/4 and 1/8 by four methods. 'direct' is resampling, 'max' the block maximum.", fig.alt = "Grid of panels showing thin lines that fade or break up under resampling and stay continuous under the block maximum."}
+knitr::include_graphics("figures/trial_plot_cap_variants.png")
+```
+</details>
 
 **`plot_order_window()`** renders a chosen rectangle at native resolution,
 magnified, with no downsampling. It draws the skeleton in gray and the traced,
@@ -1427,7 +1732,9 @@ result <- classify_soil_rgb(rgb_img)                 # per-pixel class
 plot_soil_classification(result)
 result$metrics                                       # per-class statistics
 
-cents <- build_soil_centroids(picks, max_dist)       # calibrate to your scanner
+picks <- pick_class_pixels(rgb_img, classes = c("organic", "mineral"),
+                           scope = "soil", mask = seg)   # click training pixels
+cents <- build_soil_centroids(picks)                 # calibrate to your scanner
 tube_coloration(rgb_img)                             # whole-image color summary
 analyze_soil_texture(rgb_img)                        # GLCM texture
 halo <- create_root_buffer(seg, width = 3, halo_only = TRUE)
@@ -1442,13 +1749,27 @@ difference — and assigned to the closest class centroid.
 **Each class has its own distance limit.** A pixel further than `MAX_DIST` from
 *every* centroid is left `"unclassified"` rather than forced into the nearest
 class. The limits are per class because some materials are tighter in color
-than others.
+than others. With `build_soil_centroids(max_dist = "auto")` the limit has a
+shape as well: each class is a Gaussian with its own covariance, a pixel goes
+to the class it fits best, and `coverage` (default 0.999) sets the share of a
+class's own pixels inside its edge.
 
-**Every material in your scan needs its own class.** Anything without one is
-snapped into whichever class happens to sit closest. The shipped centroids were
+**Every material in your scan needs its own class.** Anything without one goes
+to whichever class sits closest, unless it lies beyond that class's limit, and
+is unclassified only then. The shipped centroids were
 calibrated on one scanner at one site; `build_soil_centroids()` derives your own
 from color picks, and can blend them with the existing ones via `alpha` if you
 are refining progressively.
+
+**Picks are clicked, within a scope.** `pick_class_pixels()` collects the
+picks one class at a time; each click takes the 3 x 3 block around it
+(`radius = 1`). With a root mask, `scope = "soil"` or `"roots"` refuses clicks
+on the other side of the mask and drops any pixel of a block that falls
+there, so a click beside a root cannot pull soil color into a root class.
+Build soil and root classes from separate scopes, so they get centroids of
+their own and never compete for a pixel. The table it returns, one row per
+pixel, goes to `build_soil_centroids()` as it is, and `out_csv` appends it to
+a file, so classes can be built across images and sessions.
 
 **The halo is dilation.** `create_root_buffer()` grows the root mask outward by
 `width` iterations using either an 8-neighbor (`"circle"`) or 4-neighbor

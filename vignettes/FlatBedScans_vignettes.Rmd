@@ -136,9 +136,12 @@ zoom_plot(seg_clean, main = "After Cleaning",center = c(0.6,0.7), overview = F)
 grayscale <- load_flexible_image("path/to/scan.tif", scale = "to_01",
                                 output_format = "spatrast")
 
-# even illumination: one level for the whole scan
-mask <- image_threshold(grayscale, threshold = 0.3, method = "global",
-                        select_layer = NULL)
+# even illumination, level read from the histogram (Otsu, the default) --
+# follows a scan that came out brighter or darker without retuning
+mask <- image_threshold(grayscale, select_layer = NULL)
+
+# even illumination, one level set by hand
+mask <- image_threshold(grayscale, threshold = 0.3, select_layer = NULL)
 
 # bright center, dark corners: a level that follows the local brightness
 mask <- image_threshold(grayscale, method = "adaptive",
@@ -164,10 +167,10 @@ Set the window first, then the multiplier: a wider window gives a cleaner
 reference level and allows a larger `adaptive_k`. The *How It Works* vignette
 derives both rules and gives the measured numbers behind the defaults.
 
-Both methods mark pixels *brighter* than a reference, so check that your roots
-actually are brighter than what surrounds them. Washed roots on a dark tray
-are; roots against soil in a minirhizotron tube generally are not, and there no
-value of `adaptive_k` works -- that case needs a trained segmenter, which is
+Every method marks pixels *brighter* than a reference, or darker with
+`invert = TRUE`, so check that your roots actually differ in brightness from
+what surrounds them. Washed roots on a tray do; roots against soil in a
+minirhizotron tube generally do not, and there no value of `adaptive_k` works -- that case needs a trained segmenter, which is
 what the prerequisite at the top of this vignette is about.
 
 
@@ -195,7 +198,10 @@ reduce the segmented mask to one-pixel-wide centerlines.
 
 Thinning can leave short terminal "spurs" — stubs hanging off real roots that
 inflate tip counts and branching. `prune_skeleton()` removes terminal branches
-below a length (or diameter) threshold. It operates on the skeleton graph but
+below a length (or diameter) threshold, and by default also any that reaches
+beyond the surface of the root it sits on by less than half that root's radius
+(`min_protrusion_ratio = 0.5`), which catches spurs on thick roots that a
+length cut misses. It operates on the skeleton graph but
 can return either the cleaned skeleton or, with `output = "mask"`, a cleaned
 segmentation: each surviving skeleton pixel is regrown by its local radius
 (from the distance transform of `mask`) and clipped to `mask`, so the spur's
@@ -329,13 +335,13 @@ cat(sprintf("Branching frequency: %.1f per 100 cm\n", branch_freq))
 
 `branch_order_map()` goes one step further than `detect_skeleton_points()`:
 it builds a full segment graph from the skeleton and labels every segment with
-four order schemes. `order =` picks which one the summary and the map report.
+five order schemes. `order =` picks which one the summary and the map report.
 The one used below, `order_from_base`, counts generations outward: segments on
 the thickest, most central path of each connected component are order 1, the
 branches coming off them are order 2, their branches order 3, and so on — so
 the number counts how many branching events separate a segment from the root's
 main path, rather than labeling roots as "main" or "lateral". The others count
-inward from the tips; `?branch_order_map` defines all four. Because flatbed
+inward from the tips; `?branch_order_map` defines all five. Because flatbed
 scans have no depth dimension, this is computed once for the whole image.
 
 ```{r, eval=FALSE}

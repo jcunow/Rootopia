@@ -22,6 +22,9 @@ geometry:
 header-includes:
   - \usepackage{fvextra}
   - \usepackage{float}
+  - \usepackage[labelsep=space]{caption}
+  - \widowpenalty=10000
+  - \clubpenalty=10000
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
 vignette: >
   %\VignetteIndexEntry{Rootopia: Depth-Resolved Root Trait Analysis for Minirhizotrons and Flatbed Scans in R}
@@ -60,10 +63,11 @@ terra::terraOptions(progress = 0)
 
 Roots determine how plants acquire water and nutrients and how much carbon
 enters the soil, so where roots are, and not only how many, matters for
-ecosystem function (Freschet *et al.* 2021). Roots are studied either after
-excavation, as washed roots scanned on a flatbed scanner, or in place, through
-minirhizotron tubes and rhizotron windows, which follow the same roots through
-time without disturbing them (Johnson *et al.* 2001). In-place images keep the
+ecosystem function (Freschet *et al.* 2021). Roots are studied either ex situ,
+extracted from the soil, for example from soil cores, then washed and scanned
+on a flatbed scanner, or in situ, through minirhizotron tubes and rhizotron
+windows, which follow the same roots through time with little disturbance once
+installed (Johnson *et al.* 2001). In situ images keep the
 roots in the soil, but they record an image, not a soil profile. The camera
 sees the wall of a tube or a window, often installed at an angle and captured
 in overlapping frames, so a root's position in the image is not its depth in
@@ -103,7 +107,7 @@ and therefore have a part of their own. A section after Part I,
 "Quality checks and bias", collects checks on the results of Part I, including a
 test for one-sided root distributions around a tube.
 
-```{r logo, echo = FALSE, out.width = "30%", fig.align = "center", eval = knitr::is_latex_output() && file.exists("logo.png"), fig.cap = "The Rootopia hex logo, designed by Kaisa Jukuri.", fig.alt = "The Rootopia hex logo."}
+```{r logo, echo = FALSE, out.width = "30%", fig.align = "center", eval = file.exists("logo.png"), fig.cap = "The Rootopia hex logo, designed by Kaisa Jukuri.", fig.alt = "The Rootopia hex logo."}
 knitr::include_graphics("logo.png")
 ```
 
@@ -111,28 +115,32 @@ knitr::include_graphics("logo.png")
 \newpage
 ```
 
+```{=latex}
+\clearpage
+```
+
 # Part I: Minirhizotron depth profiles
 
-This part follows the steps most minirhizotron analyses take, in the order of
-Figure \@ref(fig:workflow-chart): stitch the frames, segment the roots, align
+This part follows the steps most minirhizotron analyses take, in order
+(Fig. \@ref(fig:workflow-chart)): stitch the frames, segment the roots, align
 sessions, build a depth map, divide it into depth intervals, measure traits per
 interval and summarize the profile.
 
-```{r workflow-chart, echo = FALSE, fig.width = 6.5, fig.height = 7.5, fig.cap = "The standard minirhizotron workflow. Blue boxes are preparation steps in order (step 1 is needed only when a tube is imaged in several frames) and gray boxes can be skipped. The rows below list the analyses: orange rows are the traits of the standard workflow, grouped by the image they are measured on, with the last one summarizing any of those traits over depth; green rows are the extensions of Part II and the branching analysis of Part III; the purple row lists the checks in the section Quality checks and bias.", fig.alt = "Flow chart. Seven numbered steps run from stitching frames, segmenting roots, cleaning, aligning sessions, computing the skeleton, building the depth map to forming depth intervals. They lead to six rows of analyses under one heading: three orange rows for the segmented image, the skeleton and a summary over depth, two green rows for the Part II extensions and the Part III branching analysis, and a purple row for quality checks and bias."}
+```{r workflow-chart, echo = FALSE, fig.width = 5.2, fig.height = 6.2, out.width = if (knitr::is_latex_output()) "90%", fig.pos = "H", fig.cap = "The standard minirhizotron workflow. Blue boxes are preparation steps in order (step 1 is needed only when a tube is imaged in several frames) and gray boxes can be skipped. The rows below list the analyses: orange rows are the traits of the standard workflow, grouped by the image they are measured on, with the last one summarizing any of those traits over depth; green rows are the extensions of Part II and the branching analysis of Part III; the purple row lists the checks in the section Quality checks and bias.", fig.alt = "Flow chart. Seven numbered steps run from stitching frames, segmenting roots, cleaning, aligning sessions, computing the skeleton, building the depth map to forming depth intervals. They lead to six rows of analyses under one heading: three orange rows for the segmented image, the skeleton and a summary over depth, two green rows for the Part II extensions and the Part III branching analysis, and a purple row for quality checks and bias."}
 # Flow chart of the standard minirhizotron workflow, base graphics only.
 op <- graphics::par(mar = c(0, 0, 0, 0))
 plot.new()
-plot.window(xlim = c(0, 100), ylim = c(-34, 100))
+plot.window(xlim = c(0, 100), ylim = c(-41, 100))
 
 prep_col  <- "#DCE8F5"   # preparation steps
 opt_col   <- "#F1F1F1"   # preparation steps that can be skipped
 trait_col <- "#FBE9D0"   # trait boxes
 
-box <- function(x, y, txt, w = 22, h = 19, fill = prep_col, cex = 0.62) {
+box <- function(x, y, txt, w = 23, h = 19, fill = prep_col, cex = 0.68) {
   graphics::rect(x - w / 2, y - h / 2, x + w / 2, y + h / 2,
                  col = fill, border = "grey35")
   n <- length(txt)
-  yy <- y + (n - 1) / 2 * 3.2 - (seq_len(n) - 1) * 3.2
+  yy <- y + (n - 1) / 2 * 3.6 - (seq_len(n) - 1) * 3.6
   graphics::text(x, yy, txt, cex = cex,
                  font = c(2, rep(1, n - 1)))
 }
@@ -163,29 +171,30 @@ ext_col <- "#E4EFDC"
 qc_col  <- "#EADFF2"
 graphics::rect(3, 42, 97, 50, col = "white", border = "grey35")
 graphics::text(50, 46, "Analyses, per image or per depth interval",
-               cex = 0.7, font = 2)
+               cex = 0.8, font = 2)
 arrow(x1[2], y2 - 9.7, x1[2], 50.3)
 
 # Each row: label, traits, functions, fill
 rows <- list(
-  list("Segmented image", c("root area", "root diameter"),
+  list(c("Segmented", "image"), c("root area", "root diameter"),
        c("count_pixels(), root_diameter()", "(diameter needs the skeleton too)"),
        trait_col),
   list("Skeleton", "root length", "root_length()", trait_col),
   list("Depth summary",
-       c("depth profile, mean rooting depth", "(of any trait per interval)"),
+       c("depth profile,", "mean rooting depth", "(of any trait per interval)"),
        "MRD(), root_accumulation()", trait_col),
-  list("Extensions (Part II)",
-       c("growth direction, depth profile", "comparison, turnover, soil color",
-         "and soil texture"),
-       c("deep_drive(), compare_depth_distribution(),",
-         "root_turnover(), classify_soil_rgb(),", "analyze_soil_texture()"),
+  list(c("Extensions", "(Part II)"),
+       c("growth direction,", "depth profile comparison,",
+         "turnover, soil color", "and soil texture"),
+       c("deep_drive(), root_turnover(),", "compare_depth_distribution(),",
+         "classify_soil_rgb(),", "analyze_soil_texture()"),
        ext_col),
-  list("Branching (Part III)", c("branch order,", "branching structure"),
+  list(c("Branching", "(Part III)"), c("branch order,", "branching structure"),
        c("branch_order_map()", "(flatbed scans)"), ext_col),
   list(c("Quality checks", "and bias"),
-       c("skeleton methods", "specks, holes and loops", "one-sided roots around tube"),
-       c("report_image_components(), network_metrics(),",
+       c("skeleton methods", "specks, holes and loops", "one-sided roots",
+         "around tube"),
+       c("report_image_components(),", "network_metrics(),",
          "slice_rotation(), rhythmicity()"),
        qc_col))
 
@@ -193,18 +202,18 @@ xcol <- c(26.5, 56.5)   # left edge of the traits and functions columns
 top <- 38; yc <- numeric(length(rows))
 for (i in seq_along(rows)) {
   r <- rows[[i]]
-  h <- 3 * max(length(r[[2]]), length(r[[3]])) + 3.5
+  h <- 3.4 * max(length(r[[2]]), length(r[[3]])) + 2.6
   yc[i] <- top - h / 2
   graphics::rect(3, top - h, 97, top, col = r[[4]], border = "grey35")
   graphics::segments(c(25, 55), top - h, c(25, 55), top, col = "grey35")
   # Labels, traits and functions are vectors of lines, centered on the row.
   for (j in 1:3) {
     n <- length(r[[j]])
-    graphics::text(c(4.5, xcol)[j], yc[i] + ((n - 1) / 2 - seq_len(n) + 1) * 3,
-                   r[[j]], adj = c(0, 0.5), cex = 0.62,
+    graphics::text(c(4.5, xcol)[j], yc[i] + ((n - 1) / 2 - seq_len(n) + 1) * 3.4,
+                   r[[j]], adj = c(0, 0.5), cex = 0.68,
                    font = if (j == 1) 2 else 1)
   }
-  top <- top - h - 2
+  top <- top - h - 1.6
 }
 
 # A line from the header to every row
@@ -238,60 +247,52 @@ segmentation model returns. The skeleton comes from some models and can always
 be computed from the segmented root image. The RGB image is available only if
 the setup recorded it.
 
-The example tube in this article comes with all three. The segmented root image
+The example tube in this article was scanned at Oulanka Research Station,
+Finland, in autumn 2024 (tube 54, session 3), and comes with all three. The segmented root image
 and the skeleton were produced by one run of RootDetector, a trained
-segmentation model for root images (see "Segmenting the roots"). The bundled images are stored at reduced resolution to keep
-the package small, and at that resolution the one-pixel lines of the supplied
-skeleton break into short pieces. The examples therefore use a skeleton
-computed from the segmented root image with `skeletonize_image()`.
+segmentation model for root images (see "Segmenting the roots"), on a scan
+taken at 300 dpi. All three share one pixel grid. The segmented root image and
+the skeleton are bundled as datasets; the RGB scan ships as a JPEG file, whose
+lossy compression shifts its colors slightly from the original TIFF. The
+examples compute their own skeleton from the segmented root image with
+`skeletonize_image()`, so every step below uses the same thinning; section
+"Skeleton and length estimates" compares skeletons from different programs on a
+second scan.
 
 ```{r load}
 # Three layers from one RootDetector run on one tube; layer 2 carries the roots.
-data(seg_Oulanka2023_Session03_T067)
-data(skl_Oulanka2023_Session03_T067)
-data(rgb_Oulanka2023_Session03_T067)
+data(seg_Oulanka2024_Session03_T054)
+data(skl_Oulanka2024_Session03_T054)
+rgb_file <- system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+                        package = "Rootopia")
 
-dpi <- 150   # the scan resolution; every cm value below depends on it
+dpi <- 300   # the scan resolution; every cm value below depends on it
 
 # Keep the full 3-band image (0/255) for the later figures.
-seg_img <- load_flexible_image(seg_Oulanka2023_Session03_T067,
+seg_img <- load_flexible_image(seg_Oulanka2024_Session03_T054,
                                output_format = "spatrast", scale = "none")
 
 # load_flexible_image() also selects the root channel and binarizes it to 0/1
 # in one call, so pixel sums and the non-root image (abs(root_layer - 1)) are
 # meaningful.
-root_layer <- load_flexible_image(seg_Oulanka2023_Session03_T067,
+root_layer <- load_flexible_image(seg_Oulanka2024_Session03_T054,
                                   output_format = "spatrast",
                                   scale = "binary", select_layer = 2)
 
-# The one-pixel center line, computed from the segmented root image. The
-# bundled RootDetector skeleton is broken at the stored resolution, so it would
-# undercount length.
+# The one-pixel center line, computed from the segmented root image.
 skl <- skeletonize_image(root_layer, verbose = FALSE)
 
-# The color functions read the photograph as it comes; drawing it wants 0-1.
-# `scale` does both conversions, so neither is done by hand.
-rgb      <- load_flexible_image(rgb_Oulanka2023_Session03_T067,
-                                output_format = "spatrast", scale = "none")
-rgb_disp <- load_flexible_image(rgb_Oulanka2023_Session03_T067,
-                                output_format = "spatrast", scale = "to_01")
+# The color functions expect values 0-255; drawing wants 0-1. The JPEG is
+# read as 0-1, and `scale` gives both versions without arithmetic by hand.
+rgb      <- load_flexible_image(rgb_file, output_format = "spatrast",
+                                scale = "to_255")
+rgb_disp <- load_flexible_image(rgb_file, output_format = "spatrast",
+                                scale = "to_01")
 ```
 
-The main functions and the image each one needs:
-
-| Function | Needs | Returns |
-|---|---|---|
-| `count_pixels()` | segmented root image | root area |
-| `root_length()` | skeleton | root length |
-| `root_diameter()` | segmented root image and skeleton | diameter along each root |
-| `branch_order_map()` | segmented root image and skeleton | branching graph and branch orders |
-| `create_depthmap()` | any image of the tube | depth of every pixel |
-| `classify_soil_rgb()` | RGB image | soil material classes |
-| `analyze_soil_texture()` | RGB image | texture measures |
-| `root_turnover()` | two sessions, or one RootDetector change image | root production and loss |
-| `clean_image()` | segmented root image | the same image without small specks and holes |
-
-Passing the wrong image usually gives a wrong number rather than an error.
+Each function expects one kind of image: the segmented root image, the
+skeleton or the RGB scan. Passing the wrong one usually gives a wrong number
+rather than an error.
 `clean_image()` removes isolated specks and fills small holes. It is optional,
 and on minirhizotron images it should be used with care, because small
 fragments of real roots entering the frame look like specks.
@@ -307,13 +308,12 @@ The function aligns each pair of consecutive frames by phase correlation. It
 takes a band along the shared edge of both frames, compares the two bands in
 the frequency domain, and finds the horizontal and vertical shift at which they
 match best. The frames are placed at that shift, and the overlapping band is
-then blended into one. Phase correlation is the method used now; matching
-distinct features between frames, with algorithms such as SIFT or ORB, is in
-development.
+then blended into one. Phase correlation is the only alignment method
+implemented.
 
 Files are grouped into tubes by a pattern in their names. `group_regex` is a
 regular expression (Perl syntax; see `?regex`) that picks the tube identity out
-of each file name. Its default, `"T0\\d{2}"`, matches labels such as `T067`.
+of each file name. Its default, `"T0\\d{2}"`, matches labels such as `T054`.
 `pattern` optionally keeps only files whose names contain a given text, such as
 `".tiff"`; left at `NULL`, every file is used.
 
@@ -369,15 +369,21 @@ free.
 For washed roots on a tray of uniform color, a brightness threshold is enough.
 `image_threshold()` separates root from background by brightness, either with
 one cut for the whole image or relative to the local surroundings;
-`invert = TRUE` handles dark roots on a bright tray. This does not work on soil
+`invert = TRUE` handles dark roots on a bright tray. By default the one cut
+is read from the image itself: `method = "otsu"` places it where it best
+splits the histogram into two groups of pixel values (Otsu 1979), so it
+follows a scan that came out brighter or darker than the last. Giving
+`threshold` sets the cut by hand instead. This does not work on soil
 images, where wet soil, old roots and organic debris overlap in brightness.
 Like the models, it returns a segmented root image and no skeleton; the next
 sections show how to compute one with `skeletonize_image()`.
 
 ```{r threshold-invert, eval = FALSE}
-# Dark roots on a bright tray.
-image_threshold(scan, threshold = 0.4, method = "global",
-                binary_01 = TRUE, invert = TRUE)
+# Dark roots on a bright tray, the cut read from the histogram.
+image_threshold(scan, binary_01 = TRUE, invert = TRUE)
+
+# The same, with the cut set by hand at 40% of the maximum.
+image_threshold(scan, threshold = 0.4, binary_01 = TRUE, invert = TRUE)
 
 # The adaptive form then asks that a pixel be adaptive_k times darker than its
 # surroundings, rather than that much brighter.
@@ -399,7 +405,7 @@ first session, or estimated from tape on the tube with
 tube, `estimate_rotation_shift()` measures how far the tube has turned relative to the first, and adding that
 shift to the first session's center keeps the same band throughout. With
 `fixed_rotation = TRUE`, every session keeps the same number of rows, which
-makes sessions comparable (Figure \@ref(fig:censor)).
+makes sessions comparable (Fig. \@ref(fig:censor)).
 
 ```{r censor, fig.cap = "Rows kept for analysis (green outline) and rows cut (red shading). Every session is cropped to the same band of the tube wall around its rotational center (here the image midpoint), so roots near the edges do not appear or vanish between sessions. The band is 900 rows wide (fixed\\_width, adjustable).", fig.alt = "The full scan with the retained window outlined in green and the discarded margins shaded red."}
 # The window has to be centered on the tube's rotational zero, and that is a
@@ -414,7 +420,7 @@ censored <- rotation_censor(
   root_layer,
   center_offset  = r0,
   cut_buffer     = 0.02,
-  fixed_width    = 900,    # rows kept; must fit inside the image height
+  fixed_width    = 1800,   # rows kept; must fit inside the image height
   fixed_rotation = TRUE,   # equal width across sessions is what makes
   overlay        = TRUE,   # counts comparable
   main = "Rotation censor: kept (green) vs cut (red)"
@@ -454,12 +460,12 @@ cat(sprintf("Root length: %.0f cm\n",
 
 Root diameter needs the segmented root image and the skeleton together.
 `root_diameter()` first computes, for every root pixel, the distance to the
-nearest non-root pixel (Figure \@ref(fig:diameter-1), magnified in Figure
-\@ref(fig:diameter-2)). On the center line of a root, that distance corresponds
+nearest non-root pixel (Fig. \@ref(fig:diameter-1), magnified in
+Fig. \@ref(fig:diameter-2)). On the center line of a root, that distance corresponds
 to the root radius, so the skeleton picks out the pixels where the distance
 gives the diameter.
 
-```{r diameter, fig.cap = c("Distance from each root pixel to the nearest non-root pixel, in pixels: large in the middle of thick roots, small in thin ones. The outlined region is magnified in the next figure.", "Magnified region of the distance map above, at native resolution."), fig.alt = c("Local root thickness across the whole scan, with the magnified region outlined.", "The same thickness map magnified to native resolution.")}
+```{r diameter, fig.cap = c("Distance from each root pixel to the nearest non-root pixel, in pixels: large in the middle of thick roots (orange), small in thin ones (blue); soil is gray. The outlined region is magnified in the next figure.", "Magnified region of the distance map above, at native resolution."), fig.alt = c("Local root thickness across the whole scan, with the magnified region outlined.", "The same thickness map magnified to native resolution.")}
 diam_result <- root_diameter(
   root_layer,
   skeleton_img = skl,
@@ -471,9 +477,20 @@ diam_result <- root_diameter(
 # A window away from the center, where the roots are. zoom_plot() takes
 # fractions of the extent, and row 1 is the top, so the y fraction counts up
 # from the bottom.
+# Soil is 0 and the outermost root pixel 1, so the color ramp spans the root
+# values only, 1 to the maximum, and soil, outside that range, is drawn in
+# the flat colNA gray. The map itself keeps its 0s. The ramp turns in hue,
+# from blue through magenta to orange, while its lightness rises only from
+# 45 to 65, so neither thin nor thick roots fade into a light or a dark
+# background; the path avoids green, which keeps it readable with red-green
+# color blindness.
+dist_max  <- terra::global(diam_result$distance_map_rast, "max", na.rm = TRUE)[[1]]
+dist_cols <- grDevices::hcl(h = seq(265, 390, length.out = 100) %% 360,
+                            c = 85, l = seq(45, 65, length.out = 100))
 zoom_plot(diam_result$distance_map_rast, frac = 0.1,
-          center = c(1200 / terra::ncol(root_layer),
-                     1000 / terra::nrow(root_layer)))
+          center = c(5500 / terra::ncol(root_layer),
+                     1400 / terra::nrow(root_layer)),
+          col = dist_cols, range = c(1, dist_max), colNA = "gray92")
 ```
 
 ## From image position to soil depth
@@ -497,12 +514,12 @@ along its length, and all depth differences come from going around it. In
 short, going around the tube sets the amplitude of the depth pattern in the
 image, and going along it sets how quickly depth increases.
 
-The three depth maps in Figure \@ref(fig:angle-maps) show the same 7 cm tube installed at 15, 45 and 75
-degrees from vertical. At 15 degrees, depth increases steadily along the tube
+The same 7 cm tube gives a different depth map when installed at 15, 45 or 75
+degrees from vertical (Fig. \@ref(fig:angle-maps)). At 15 degrees, depth increases steadily along the tube
 and hardly varies around it; at 75 degrees, the bands across the image, the
 depth differences around the tube, dominate.
 
-```{r angle-maps, fig.height = 7, fig.cap = "Depth maps of one 7 cm tube installed at 15, 45 and 75 degrees from vertical. Color is depth below the soil surface in centimeters, on one scale for all three. The horizontal axis runs along the tube and the vertical axis around its circumference.", fig.alt = "Three depth maps of the same tube at insertion angles of 15, 45 and 75 degrees from vertical, on a shared color scale. The curvature banding across the rows grows with the angle while the left-to-right depth gradient shrinks."}
+```{r angle-maps, echo = FALSE, fig.width = 4.2, fig.height = 8.4, out.width = if (knitr::is_latex_output()) "70%", fig.cap = "Depth maps of one 7 cm tube installed at 15, 45 and 75 degrees from vertical. Color is depth below the soil surface in centimeters, on one scale for all three. The horizontal axis runs along the tube and the vertical axis around its circumference.", fig.alt = "Three depth maps of the same tube at insertion angles of 15, 45 and 75 degrees from vertical, on a shared color scale. The curvature banding across the rows grows with the angle while the left-to-right depth gradient shrinks."}
 # A 7 cm tube over 25 cm of its length: depth runs along the width, the
 # circumference down the height, as in a real scan.
 tube <- 7; sdpi <- 60
@@ -529,9 +546,9 @@ for (i in seq_along(angs))
 graphics::par(op)
 ```
 
-Figure \@ref(fig:angle-terms) shows the same effect for every insertion angle: how much
-depth 7 cm of tube covers along its length, and how much the 7 cm tube
-diameter adds going around it. The two are equal at 45 degrees.
+The same holds for every insertion angle: what matters is how much depth 7 cm
+of tube covers along its length, and how much the 7 cm tube diameter adds going
+around it. The two are equal at 45 degrees (Fig. \@ref(fig:angle-terms)).
 
 ```{r angle-terms, fig.height = 3.6, fig.cap = "Depth gained along 7 cm of tube length (blue) and depth gained going around a 7 cm tube diameter (orange), against insertion angle from vertical. The two are equal at 45 degrees (dotted line).", fig.alt = "The two depth terms plotted against insertion angle: depth along 7 cm of tube falls from 7 cm to 0 while depth around a 7 cm tube rises from 0 to 7 cm, crossing at 45 degrees."}
 budget <- terra::rast(matrix(0, nrow = nr,
@@ -574,7 +591,7 @@ the installation:
   fraction of the circumference.
 
 With these measurements, the example tube gets a continuous depth for every
-pixel (Figure \@ref(fig:depthmap)).
+pixel (Fig. \@ref(fig:depthmap)).
 
 ```{r depthmap, fig.cap = "Depth below the soil surface (cm) of every pixel of the example tube, for a 7 cm tube inserted at 45 degrees from vertical. The soil surface is at the left.", fig.alt = "Depth map in centimeters, shading from shallow at one end of the tube to deep at the other."}
 depth_map <- create_depthmap(
@@ -695,13 +712,13 @@ cat(sprintf(paste0("Mean rooting depth: %.1f cm | total root length: %.0f cm\n",
             mrd_val, total_len, total_area, mean_rld))
 ```
 
-The profile itself is best shown as root length density per interval (Figure
+The profile itself is best shown as root length density per interval (Fig.
 \@ref(fig:profile-plots-1)), or as the cumulative share of root from the
-surface down (Figure \@ref(fig:profile-plots-2)). `root_accumulation()`
+surface down (Fig. \@ref(fig:profile-plots-2)). `root_accumulation()`
 computes the cumulative curve; with `stdrz = "additive"` it ends at 1, so tubes
 with very different root amounts compare by the shape of the profile alone.
 
-```{r profile-plots, fig.cap = c("Root length density (cm of root per square centimeter of tube wall) in each 5 cm depth interval of the example tube; depth increases downward.", "Cumulative share of all root pixels from the surface down to each depth; the curve ends at 1."), fig.alt = c("Root length density per depth bin, drawn as horizontal bars down the profile.", "Cumulative root accumulation against depth.")}
+```{r profile-plots, echo = FALSE, fig.cap = c("Root length density (cm of root per square centimeter of tube wall) in each 5 cm depth interval of the example tube; depth increases downward.", "Cumulative share of all root pixels from the surface down to each depth; the curve ends at 1."), fig.alt = c("Root length density per depth bin, drawn as horizontal bars down the profile.", "Cumulative root accumulation against depth.")}
 library(ggplot2)
 
 ggplot(depth_data, aes(x = depth, y = rootlength.density)) +
@@ -712,7 +729,7 @@ ggplot(depth_data, aes(x = depth, y = rootlength.density)) +
   labs(x = "Soil depth (cm)", y = "Root length density (cm / cm2)",
        title = "Root length density profile")
 
-depth_data$Tube <- "T067"
+depth_data$Tube <- "T054"
 depth_data$rootpx.cumulative <- root_accumulation(
   depth_data,
   group    = "Tube",
@@ -737,9 +754,9 @@ Every step above produced an image on the same grid, so they can be shown side
 by side: the RGB image (Scan), the segmented root image (Segmentation), the
 skeleton (Skeleton), the distance map converted to diameter (Diameter), the
 depth intervals (Depth bins), and the root length density profile they produce
-(Profile). Figure `r if (file.exists("figures/overview_panels.png")) "\\@ref(fig:overview-panels-file)" else "\\@ref(fig:overview-panels)"` shows all six.
+(Profile; Fig. `r if (file.exists("figures/overview_panels.png")) "\\@ref(fig:overview-panels-file)" else "\\@ref(fig:overview-panels)"`).
 
-```{r panel-helpers}
+```{r panel-helpers, echo = FALSE}
 # Order is left to right. Drop an entry to leave that panel out.
 panels <- c("rgb", "root", "skel", "diam", "depth", "profile")
 
@@ -761,6 +778,18 @@ root_soft <- root_layer^0.6
 # thickness already covers the root rather than sitting on its center line.
 diam_mm <- diam_result$distance_map_rast * 2.54 / dpi * 10
 diam_mm[diam_mm <= 0] <- NA
+# terra::plot() leaves out values outside `range`. The color range is the
+# 2nd to 98th percentile of the full-resolution map, and the map is clamped to
+# it, so the thin edge pixels of every root take the lightest color in the
+# panel and in the full-resolution inset instead of dropping out.
+diam_rng <- as.numeric(stats::quantile(terra::values(diam_mm, mat = FALSE),
+                                       c(0.02, 0.98), na.rm = TRUE))
+diam_mm  <- terra::clamp(diam_mm, diam_rng[1], diam_rng[2])
+# The clamped maximum sits exactly on the upper limit, and terra::plot() can
+# leave a value on the limit undrawn, which would show the thickest pixels as
+# background. A drawing range a hair wider than the clamp keeps every value
+# inside it.
+diam_rng <- diam_rng + c(-1, 1) * 1e-3 * diff(diam_rng)
 
 # Root area 1, center line 2.
 skl_cls <- root_layer
@@ -782,24 +811,29 @@ names(panel) <- names(full)
 area_ramp  <- grDevices::colorRampPalette(c("black", "#2E7DD1"))(100)
 black_ramp <- c("black", "black")
 skel_cols  <- c("black", "#2E7DD1", "#FF5A36")
-diam_cols  <- grDevices::colorRampPalette(c("#f5e07a", "#80066b"),
-                                          space = "Lab")(100)
+# The ramp of the diameter figure above: blue for thin roots through magenta
+# to orange for thick ones, with lightness 45 to 65, so the core of a thick
+# root stays visible on the black background.
+diam_cols  <- dist_cols
 band_cols  <- grDevices::colorRampPalette(
   c("#FFD92F", "#66BD63", "#00A6CA", "#2455A4"))(length(depths))
 # Roots over the depth bands: transparent at 0, near-black at 1.
 root_ramp  <- grDevices::rgb(0.07, 0.07, 0.07, alpha = seq(0, 1, length.out = 100))
 leg_bg     <- grDevices::adjustcolor("black", 0.65)
 mask_col   <- "grey85"
-diam_rng   <- as.numeric(stats::quantile(terra::values(panel$diam, mat = FALSE),
-                                         c(0.02, 0.98), na.rm = TRUE))
 mar_p      <- c(0.4, 0.4, 1.8, 0.4)
+# In the six-panel figure every panel, the profile included, has the same top
+# and bottom margin, so their plot regions start and end at the same height.
+mar_six    <- c(2.4, 0.4, 1.8, 0.4)
 
 # ---- zoom inset ----
 zoom_on   <- TRUE
 # c(across, down) as fractions of the panel. "densest" instead searches for the
 # window holding the most skeleton pixels, which moves between scans; a fixed
-# position is reproducible, and this one is the position used throughout.
-zoom_ctr  <- c(0.8, 0.35)
+# position is reproducible. The panels are rotated, so pixel (x = 5500,
+# y = 1400) of the unrotated image, the window of the diameter figure, lies
+# 1400 / nrow across and 5500 / ncol down.
+zoom_ctr  <- c(1400 / terra::nrow(root_layer), 5500 / terra::ncol(root_layer))
 zoom_w_default <- 0.10
 # Window width per panel, as a fraction of the panel width. Magnification in a
 # panel is inset_w / its entry, so each panel can be zoomed separately.
@@ -812,6 +846,21 @@ zoom_col  <- "firebrick4"
 zoom_lwd  <- 2
 
 W <- ncol(full$root); H <- nrow(full$root)
+
+# Figure height at which an image panel, kept at its aspect ratio, fills the
+# height between the margins. A margin line is 0.2 in at cex 1, and par(mfrow)
+# with three or more panels in a row sets cex to 0.66. 2% less makes the
+# height, not the width, the binding side, so the images span the full plot
+# height.
+fig_w   <- 9
+line_in <- 0.2 * 0.66
+fig_h   <- 0.98 * ((fig_w / length(panels) - line_in * sum(mar_six[c(2, 4)])) *
+                     H / W + line_in * sum(mar_six[c(1, 3)]))
+
+# Depth at the top and bottom edge of the rotated panels: the mean depth of the
+# first and last image column. The profile's depth axis spans the same range.
+dm      <- terra::as.matrix(depth_map, wide = TRUE)
+d_edges <- c(mean(dm[, 1], na.rm = TRUE), mean(dm[, ncol(dm)], na.rm = TRUE))
 zw  <- zoom_w_default * W
 iw  <- inset_w * W
 pad <- 0.03 * W
@@ -872,14 +921,14 @@ draw <- list()
 
 draw$rgb <- function() {
   terra::plotRGB(panel$rgb, r = 1, g = 2, b = 3, scale = 1, axes = FALSE,
-                 maxcell = Inf, mar = mar_p)
+                 maxcell = Inf, mar = mar_six)
   draw_inset(full$rgb, win = wins$rgb)
   graphics::mtext("Scan", side = 3, line = 0.4)
 }
 
 draw$root <- function() {
   terra::plot(panel$root, col = area_ramp, colNA = mask_col, range = c(0, 1),
-              legend = FALSE, axes = FALSE, maxcell = Inf, mar = mar_p)
+              legend = FALSE, axes = FALSE, maxcell = Inf, mar = mar_six)
   draw_inset(full$root, win = wins$root, col = area_ramp,
              colNA = mask_col, range = c(0, 1))
   graphics::mtext("Segmentation", side = 3, line = 0.4)
@@ -888,7 +937,7 @@ draw$root <- function() {
 draw$skel <- function() {
   terra::plot(panel$skel, breaks = c(-0.5, 0.5, 1.5, 2.5), col = skel_cols,
               colNA = mask_col, legend = FALSE, axes = FALSE, maxcell = Inf,
-              mar = mar_p)
+              mar = mar_six)
   draw_inset(full$skel, win = wins$skel, breaks = c(-0.5, 0.5, 1.5, 2.5),
              col = skel_cols, colNA = mask_col)
   graphics::legend("bottomleft", legend = c("root", "skeleton"), bty = "n",
@@ -899,7 +948,7 @@ draw$skel <- function() {
 
 draw$diam <- function() {
   terra::plot(panel$root, col = black_ramp, colNA = mask_col, range = c(0, 1),
-              legend = FALSE, axes = FALSE, maxcell = Inf, mar = mar_p)
+              legend = FALSE, axes = FALSE, maxcell = Inf, mar = mar_six)
   terra::plot(panel$diam, col = diam_cols, range = diam_rng, legend = FALSE,
               axes = FALSE, maxcell = Inf, add = TRUE)
   draw_inset(full$root, win = wins$diam, col = black_ramp,
@@ -922,7 +971,7 @@ draw$diam <- function() {
 
 draw$depth <- function() {
   terra::plot(panel$depth, col = band_cols, colNA = mask_col, legend = FALSE,
-              axes = FALSE, maxcell = Inf, mar = mar_p)
+              axes = FALSE, maxcell = Inf, mar = mar_six)
   terra::plot(panel$root, col = root_ramp, range = c(0, 1), legend = FALSE,
               axes = FALSE, maxcell = Inf, add = TRUE)
   # Depth changes smoothly, so an inset would show one flat band. The window is
@@ -949,21 +998,28 @@ draw$depth <- function() {
 }
 
 draw$profile <- function() {
-  graphics::par(mar = c(4, 4, 1.8, 1))
-  plot(depth_data$rootlength.density, depth_data$depth, type = "o", pch = 16,
-       ylim = rev(range(depth_data$depth)), col = "#2455A4",
-       xlab = expression("cm cm"^-2), ylab = "depth (cm)", cex.axis = 0.8)
+  graphics::par(mar = c(mar_six[1], 2.6, mar_six[3], 0.6), mgp = c(1.4, 0.35, 0),
+                tcl = -0.25)
+  # Bins are labeled by their shallow edge (round_option = "floor", nn = 5).
+  # Each point sits at the middle of the part of its interval that lies within
+  # the image, so the first and last bins stay inside the panel.
+  y_mid <- (pmax(depth_data$depth, d_edges[1]) +
+            pmin(depth_data$depth + 5, d_edges[2])) / 2
+  plot(depth_data$rootlength.density, y_mid, type = "o", pch = 16,
+       ylim = rev(d_edges), yaxs = "i", col = "#2455A4",
+       xlab = expression("cm cm"^-2), ylab = "depth (cm)", cex.axis = 0.75,
+       cex.lab = 0.8)
   graphics::mtext("Profile", side = 3, line = 0.4)
 }
 
 ```
 
-```{r overview-panels-file, echo = FALSE, out.width = "100%", eval = file.exists("figures/overview_panels.png"), fig.cap = "One tube at each step of the workflow, depth running down the page. Scan: the RGB photograph. Segmentation: root pixels in blue. Skeleton: one-pixel center lines (orange) over root (blue). Diameter: root diameter in mm, thin roots yellow and thick roots purple. Depth bins: depth intervals of 5 cm (nn, adjustable), one color each, with roots in black. Profile: root length density per depth interval. Red boxes mark the window magnified in each inset.", fig.alt = "Six panels of one minirhizotron scan: the RGB scan, the segmented root area, the skeleton, local root thickness, the binned depth map, and the root length density profile against depth."}
+```{r overview-panels-file, echo = FALSE, out.width = "100%", eval = file.exists("figures/overview_panels.png"), fig.cap = "One tube at each step of the workflow, depth running down the page. Scan: the RGB photograph. Segmentation: root pixels in blue. Skeleton: one-pixel center lines (orange) over root (blue). Diameter: root diameter in mm, thin roots blue and thick roots orange. Depth bins: depth intervals of 5 cm (the nn argument of binning() sets the width), one color each, with roots in black. Profile: root length density per depth interval. Red boxes mark the window magnified in each inset.", fig.alt = "Six panels of one minirhizotron scan: the RGB scan, the segmented root area, the skeleton, local root thickness, the binned depth map, and the root length density profile against depth."}
 knitr::include_graphics("figures/overview_panels.png")
 ```
 
-```{r overview-panels, fig.width = 9, fig.height = 6.8, dpi = 300, dev = "png", out.width = "100%", eval = !file.exists("figures/overview_panels.png"), fig.cap = "One tube at each step of the workflow, depth running down the page. Scan: the RGB photograph. Segmentation: root pixels in blue. Skeleton: one-pixel center lines (orange) over root (blue). Diameter: root diameter in mm, thin roots yellow and thick roots purple. Depth bins: depth intervals of 5 cm (nn, adjustable), one color each, with roots in black. Profile: root length density per depth interval. Red boxes mark the window magnified in each inset.", fig.alt = "Six panels of the same minirhizotron scan, depth running down the page, each with a magnified inset of one window: the RGB scan, the segmented root area, the one-pixel skeleton over the root area, local root thickness in millimeters, the binned depth map with the roots drawn over it, and the resulting root length density profile against depth."}
-op <- graphics::par(mfrow = c(1, length(panels)), mar = mar_p)
+```{r overview-panels, echo = FALSE, fig.width = fig_w, fig.height = fig_h, dpi = 300, dev = "png", out.width = "100%", eval = !file.exists("figures/overview_panels.png"), fig.cap = "One tube at each step of the workflow, depth running down the page. Scan: the RGB photograph. Segmentation: root pixels in blue. Skeleton: one-pixel center lines (orange) over root (blue). Diameter: root diameter in mm, thin roots blue and thick roots orange. Depth bins: depth intervals of 5 cm (the nn argument of binning() sets the width), one color each, with roots in black. Profile: root length density per depth interval. Red boxes mark the window magnified in each inset.", fig.alt = "Six panels of the same minirhizotron scan, depth running down the page, each with a magnified inset of one window: the RGB scan, the segmented root area, the one-pixel skeleton over the root area, local root thickness in millimeters, the binned depth map with the roots drawn over it, and the resulting root length density profile against depth."}
+op <- graphics::par(mfrow = c(1, length(panels)), mar = mar_six)
 for (pn in panels) draw[[pn]]()
 graphics::par(op)
 ```
@@ -978,7 +1034,7 @@ result <- root_depth_metrics(
   path_seg            = "scans/segmented/2023_06/",
   path_skl            = "scans/skeleton/2023_06/",
   tube_names          = ids,      # one unique id per file
-  dpi                 = 150,
+  dpi                 = 300,
   geometry            = "tube",
   insertion_angles    = 45,       # degrees from vertical
   tube_diameter_cm    = 7,
@@ -1004,9 +1060,17 @@ for the branching network comes at the end of Part III.
 
 Skeleton methods produce slightly different center lines, mostly at corners,
 junctions and the ends of short branches. To see how much this matters, one
-full-resolution scan of the example tube (300 dpi, upper half of the tube) was
-measured with three programs. The table lists total root length and mean
-diameter.
+300 dpi scan of a second tube from the same site (Oulanka 2023, tube 67,
+session 3, upper half of the tube) was measured with three programs. A length
+measurement takes two steps: thinning the segmented image to a skeleton, and
+estimating length from that skeleton. Each row of the table names the program
+used for each step. RootDetector and RhizoVision Explorer (Seethepalli *et al.*
+2021) did both steps with their own methods. "Rootopia (Kimura)" is
+`root_length()`, the estimator described in "Root length and diameter". The
+second row, the RootDetector skeleton measured with `root_length()`, separates
+the two steps: compared with the first row, only the length estimate differs;
+compared with the third, only the skeleton. Mean diameter is not reported by
+RootDetector (--).
 
 | Skeleton | Length estimate | Root length (cm) | Mean diameter (mm) |
 |-------------------------|-------------------------|------------------|------------------|
@@ -1022,7 +1086,7 @@ mean diameter agrees closely. Lengths from different programs are therefore
 best not mixed in one analysis; within one program and one skeleton method,
 they are consistent.
 
-`r if (file.exists("figures/skeleton_compare.png")) "Figure \\@ref(fig:skeleton-compare-file) shows a magnified window of that scan." else ""`
+`r if (file.exists("figures/skeleton_compare.png")) "In a magnified window of that scan, the two skeletons nearly coincide (Fig. \\@ref(fig:skeleton-compare-file))." else ""`
 
 ```{r skeleton-compare-file, echo = FALSE, out.width = "100%", eval = file.exists("figures/skeleton_compare.png"), fig.cap = "Two skeletons of the same roots in a magnified window of the full-resolution scan: the one supplied by RootDetector (the segmentation model that produced this scan's segmentation) and the one computed by Rootopia. Light gray is segmented root. Black pixels are in both skeletons, orange pixels only in the RootDetector skeleton and blue pixels only in the Rootopia skeleton. The two nearly coincide; the few pixels that differ are mostly at line ends. Axes are pixel coordinates.", fig.alt = "A magnified window of the full-resolution scan with the segmented roots in light gray and skeleton pixels colored by whether they occur only in the RootDetector skeleton, only in the Rootopia skeleton, or in both."}
 knitr::include_graphics("figures/skeleton_compare.png")
@@ -1043,7 +1107,7 @@ whether a trait varies systematically between them.
 
 `slice_rotation()` divides the image into a chosen number of bands of rows,
 each a slice of the circumference, here 48. Root length density is then
-measured in every slice (Figure \@ref(fig:slices)). Anything else that blocks the view, such as tape on
+measured in every slice (Fig. \@ref(fig:slices)). Anything else that blocks the view, such as tape on
 the tube, also creates a one-sided pattern, so such areas should be cropped
 away first.
 
@@ -1052,12 +1116,20 @@ away first.
 # the noisiest soil sit. The rotation axis is left whole, since that is what the
 # slices below are cut along.
 e <- terra::ext(root_layer)
-rot_layer <- terra::crop(root_layer,
-                         terra::ext(e[1] + e[2] / 4, e[2], e[3], e[4]))
+keep <- terra::ext(e[1] + e[2] / 4, e[2], e[3], e[4])
+rot_layer <- terra::crop(root_layer, keep)
+# Length is measured on the skeleton, the one-pixel center line; on the
+# segmented image every pixel across a root's width would count as length.
+# The skeleton has the segmentation's rows and columns; giving it the same
+# extent makes both crops take the same pixels.
+skl_on_seg <- skl
+terra::ext(skl_on_seg) <- terra::ext(root_layer)
+rot_skl <- terra::crop(skl_on_seg, keep)
 
-# create circumferential zones
+# create circumferential zones, the same rows in both images
 n_slices <- 48
-slices <- slice_rotation(rot_layer, n_slices)
+slices     <- slice_rotation(rot_layer, n_slices)
+skl_slices <- slice_rotation(rot_skl,   n_slices)
 
 terra::plot(rot_layer, maxcell = Inf)
 
@@ -1078,8 +1150,8 @@ n_soil <- function(s) {
 
 slice_traits <- data.frame(
   slice   = seq_len(n_slices),
-  rootlen = sapply(slices, root_length, unit = "cm", dpi = dpi,
-                   show_messages = FALSE),  # cm
+  rootlen = sapply(skl_slices, root_length, unit = "cm", dpi = dpi,
+                   show_messages = FALSE),  # cm, from the skeleton
   rootpx  = sapply(slices, n_root),
   soilpx  = sapply(slices, n_soil)
 )
@@ -1095,9 +1167,9 @@ whether its amplitude differs from zero. The period of the sine, the length of
 one full cycle, is set to the number of slices, so one cycle is one full turn
 of the tube. The fit returns three quantities: the mean level around the tube
 (`offset`), half the difference between the highest and lowest point
-(`amplitude`), and the slice at which the curve peaks (`peak_position`), shown in
-Figure \@ref(fig:rhythm-plots-1) and as a cross-section of the tube in Figure
-\@ref(fig:rhythm-plots-2). The test
+(`amplitude`), and the slice at which the curve peaks (`peak_position`), shown along
+the tube (Fig. \@ref(fig:rhythm-plots-1)) and as a cross-section of the tube
+(Fig. \@ref(fig:rhythm-plots-2)). The test
 follows the likelihood-based rhythmicity tests of Ding *et al.* (2021).
 
 ```{r rhythmicity}
@@ -1112,7 +1184,7 @@ cat(sprintf("Mean %.4f | Amplitude %.4f | Phase %.2f | R2 %.3f | p %.4f\n",
             res$offset, res$amplitude, res$phase, res$R2, res$p_value))
 ```
 
-```{r rhythm-plots, fig.cap = c("Root length density in each circumferential slice (dots) with the fitted sine wave (orange). The dotted line is the mean around the tube (offset) and the dashed line marks the fitted peak (peak\\_position).", "The same slice values as a cross-section of the tube. Each bar is one slice and its length is root length density; the white disk is the tube interior and the red line marks the fitted peak."), fig.alt = c("Root length density against position around the tube circumference, with the fitted sine curve.", "The same distribution drawn on polar axes as a cross-section through the tube.")}
+```{r rhythm-plots, echo = FALSE, fig.cap = c("Root length density in each circumferential slice (dots) with the fitted sine wave (orange). The dotted line is the mean around the tube (offset) and the dashed line marks the fitted peak (peak\\_position).", "The same slice values as a cross-section of the tube. Each bar is one slice and its length is root length density; the white disk is the tube interior and the red line marks the fitted peak."), fig.alt = c("Root length density against position around the tube circumference, with the fitted sine curve.", "The same distribution drawn on polar axes as a cross-section through the tube.")}
 # Smooth fitted sine over the slice index
 fit_df <- data.frame(slice = seq(1, n_slices, length.out = 200))
 fit_df$rld <- res$amplitude *
@@ -1156,12 +1228,10 @@ ggplot(slice_traits, aes(slice, rld + inner)) +
            fill = "white", color = NA)
 ```
 
-A significant amplitude means more roots on one side of the tube. If the
-pattern is clearly an upper-side or lower-side effect, the position of the
-peak can also locate the rotational center of the tube: `peak_position` divided by
-the number of slices gives its position as a fraction of the image height,
-counted from the top row. This works only with a positive amplitude; a negative
-one means the fitted peak is in fact the low point.
+A significant amplitude means more roots on one side of the tube. When that
+side is clearly the upper or the lower one, the peak also locates the
+rotational center of the tube: `peak_position` divided by the number of slices
+is its position as a fraction of the image height, counted from the top row.
 
 ```{=latex}
 \newpage
@@ -1181,13 +1251,12 @@ color and texture of the soil.
 Roots grow in a direction, and in a minirhizotron that direction says whether
 they are heading deeper or spreading sideways along the tube wall. Rootopia
 assigns each skeleton pixel one of eight directions (called D8), at 45-degree
-steps, pointing to the neighboring pixel the root continues toward. Figure
-\@ref(fig:angle-panels) shows
-these directions for part of the example tube: 0 degrees points up the image,
-180 degrees straight down the depth axis, and 90 and 270 degrees around the
-tube.
+steps, pointing to the neighboring pixel the root continues toward. In part of
+the example tube, 0 degrees points up the image, 180 degrees straight down the
+depth axis, and 90 and 270 degrees around the tube
+(Fig. \@ref(fig:angle-panels)).
 
-```{r angle-panels, fig.width = 4.8, fig.height = 8.6, dpi = 150, dev = "png", out.width = "72%", fig.cap = "Growth direction of each skeleton pixel, in the shallow part of the example tube. Color is one of eight 45-degree direction classes (D8), read from the wheel: 0 degrees is up the image, 180 degrees is straight down the depth axis, and 90 and 270 degrees run around the tube. Only directions that occur are on the wheel. The outlined window is magnified in the inset.", fig.alt = "The D8 direction class of every skeleton pixel over the black root field, for the shallow part of the tube with its topmost rows cropped away. One window is outlined and magnified as an inset, and a color wheel gives the directions that occur."}
+```{r angle-panels, echo = FALSE, fig.width = 4.8, fig.height = 8.6, dpi = 150, dev = "png", out.width = "72%", fig.cap = "Growth direction of each skeleton pixel, in the shallow part of the example tube. Color is one of eight 45-degree direction classes (D8), read from the wheel: 0 degrees is up the image, 180 degrees is straight down the depth axis, and 90 and 270 degrees run around the tube. Only directions that occur are on the wheel. The outlined window is magnified in the inset.", fig.alt = "The D8 direction class of every skeleton pixel over the black root field, for the shallow part of the tube with its topmost rows cropped away. One window is outlined and magnified as an inset, and a color wheel gives the directions that occur."}
 dd_all <- deep_drive(DepthMap = depth_map, RootMap = skl, return = "all")
 
 # deep_drive() returns its map already transposed and flipped: turned the same
@@ -1307,12 +1376,12 @@ but it says nothing about the shape of the profile. Two profiles with the same
 mean rooting depth can differ completely: one with all roots at intermediate
 depth, the other with roots near the surface and again deep down. Such
 profiles take up water and nutrients from different soil layers.
-Figure \@ref(fig:profile-shapes) shows a reference profile (blue) next to
-three others (orange): a bimodal profile with the same mean rooting depth
-(solid), the same profile 10 cm deeper (dotted), and a profile with equal root
-at every depth (dot-dash).
+A reference profile (blue) can be set against three others (orange): a bimodal
+profile with the same mean rooting depth (solid), the same profile 10 cm deeper
+(dotted), and a profile with equal root at every depth (dot-dash;
+Fig. \@ref(fig:profile-shapes)).
 
-```{r profile-shapes, fig.height = 4, fig.cap = "Share of root length in each 5 cm depth interval for a reference profile (blue) and three alternatives (orange): a bimodal profile with the same mean rooting depth (solid), the reference 10 cm deeper (dotted) and equal root at every depth (dot-dash). The gray line is the mean rooting depth of the reference. Depth increases downward.", fig.alt = "Root share per depth interval for a unimodal reference profile and a bimodal profile, plotted with depth increasing downward. Both have the same mean rooting depth."}
+```{r profile-shapes, echo = FALSE, fig.height = 4, fig.cap = "Share of root length in each 5 cm depth interval for a reference profile (blue) and three alternatives (orange): a bimodal profile with the same mean rooting depth (solid), the reference 10 cm deeper (dotted) and equal root at every depth (dot-dash). The gray line is the mean rooting depth of the reference. Depth increases downward.", fig.alt = "Root share per depth interval for a unimodal reference profile and a bimodal profile, plotted with depth increasing downward. Both have the same mean rooting depth."}
 z  <- seq(0, 60, by = 5)                    # 13 intervals, 5 cm each
 
 # A surface-weighted reference, with no mass below 25 cm. Keeping the support
@@ -1368,11 +1437,11 @@ gives a distance of 10 cm. Profiles of different shape give a distance that
 reflects both how much of the root has to be moved and how far.
 
 The distance can be read from the cumulative profiles: it is the area between
-the two curves. In Figure \@ref(fig:wasserstein), the reference profile is compared with the same
-profile 10 and 35 cm deeper, with an even profile, and with the bimodal profile
-from above.
+the two curves. The reference profile is compared here with the same profile
+10 and 35 cm deeper, with an even profile, and with the bimodal profile from
+above (Fig. \@ref(fig:wasserstein)).
 
-```{r wasserstein, fig.height = 7, fig.cap = "The distance between two root profiles (Wasserstein or earth-mover distance) is the shaded area between their cumulative curves. Each panel compares the reference (blue) with another profile (orange); the distance in cm, the average depth the root must move to turn one profile into the other, is printed at the top.", fig.alt = "Four panels, each showing the cumulative share of root with depth for a reference profile and a comparison profile, with the area between them shaded: the same profile 10 cm deeper, 35 cm deeper, an even profile, and a bimodal profile with the same mean rooting depth as the reference."}
+```{r wasserstein, fig.width = 6, fig.height = 5.4, fig.cap = "The distance between two root profiles (Wasserstein or earth-mover distance) is the shaded area between their cumulative curves. Each panel compares the reference (blue) with another profile (orange); the distance in cm, the average depth the root must move to turn one profile into the other, is printed at the top.", fig.alt = "Four panels, each showing the cumulative share of root with depth for a reference profile and a comparison profile, with the area between them shaded: the same profile 10 cm deeper, 35 cm deeper, an even profile, and a bimodal profile with the same mean rooting depth as the reference."}
 # The package function, with the depth of each bin as `index` and no tail
 # weighting, so every centimeter of depth counts the same. The result is in the
 # units of `index`, which is centimeters here.
@@ -1389,11 +1458,11 @@ compare_panel <- function(b, label_b, title) {
                     border = NA)
   graphics::lines(Fa, z, col = "steelblue4", lwd = 2)
   graphics::lines(Fb, z, col = "coral3",     lwd = 2)
-  graphics::legend("bottomright", bty = "n", lwd = 2, cex = 0.8,
+  graphics::legend("bottomright", bty = "n", lwd = 2, cex = 0.9,
                    col = c("steelblue4", "coral3"),
                    legend = c("reference", label_b))
   graphics::mtext(sprintf("%.1f cm to move", emd_cm(reference, b)),
-                  side = 3, line = -1.3, cex = 0.75)
+                  side = 3, line = -1.3, cex = 0.85)
 }
 
 op <- graphics::par(mfrow = c(2, 2), mar = c(4, 4, 3, 1))
@@ -1427,14 +1496,16 @@ replaced. `root_turnover()` works with two kinds of input.
   overestimate turnover.
 
 ```{r turnover-tc}
+# Two sessions of another tube (Oulanka 2023, tube 67), stored at 150 dpi.
 data(skl_Oulanka2023_Session01_T067)
+data(skl_Oulanka2023_Session03_T067)
 t1 <- load_flexible_image(skl_Oulanka2023_Session01_T067,
                           output_format = "spatrast")
 t2 <- load_flexible_image(skl_Oulanka2023_Session03_T067,
                           output_format = "spatrast")
 
 root_turnover(img1 = t1, img2 = t2, method = "tc", tc_method = "kimura",
-              dpi = dpi, unit = "cm")
+              dpi = 150, unit = "cm")
 ```
 
 ```{r turnover-dpc}
@@ -1457,29 +1528,57 @@ no class closely, judged by a maximum distance per class, are left
 unclassified. The default reference colors were calibrated on the Oulanka 2023
 minirhizotron scans, from one scanner, site and protocol, so for other data
 they should be rebuilt with `build_soil_centroids()` from colors picked in your
-own images. Dark and red soil lie close together in color, about 10 CIELAB
-units apart in the defaults, so watch the share of unclassified pixels when
+own images. `pick_class_pixels()` collects those colors by clicking on the
+scan; given a root mask, it keeps root and soil samples apart. The classes
+themselves are yours to choose: their number and names follow the picks, so
+two soil classes such as organic and mineral work as well as the five defaults
+(see the Special Topics vignette). Dark and red soil lie close together in
+color, about 10 CIELAB units apart in the defaults, so watch the share of unclassified pixels when
 you separate them. A class is a color category: the classification uses color
-only. Figure
-\@ref(fig:soil-classify) shows the class map beside the scan, and Figure
-\@ref(fig:soil-plot) how similar the classes are in color.
+only. The class map can be checked against the scan
+(Fig. \@ref(fig:soil-classify)), and the classes differ in color by different
+amounts (Fig. \@ref(fig:soil-plot)).
 
-```{r soil-classify, fig.height = 5.6, fig.cap = "The same window of the tube twice. Left: the RGB scan. Right: each pixel assigned to a soil material class (for example dark soil, red soil, root or tape); unmatched pixels are left unclassified.", fig.alt = c("The RGB scan and the class map side by side over the same window, so each assigned class can be checked against the color it came from.")}
+```{r soil-classify, fig.width = 5.4, fig.height = 6, out.width = if (knitr::is_latex_output()) "67%", fig.cap = "The same window of the tube twice, turned so that depth runs down the page. Left: the RGB scan. Right: each pixel assigned to a soil material class (for example dark soil, red soil, root or tape); unmatched pixels are left unclassified.", fig.alt = c("The RGB scan and the class map side by side over the same window, so each assigned class can be checked against the color it came from.")}
 # downsample_fact speeds up the demo; drop it for full resolution
 result <- classify_soil_rgb(rgb, downsample_fact = 4, verbose = FALSE)
 
 # Raw beside classified over one window: a class map is only checkable against
-# the colors it was derived from.
-op <- graphics::par(mfrow = c(1, 2), mar = mar_p)
-zoom_plot(rgb,        main = "Scan",       frac = 0.25, center = c(0.6, 0.45),
-          overview = FALSE)
-zoom_plot(result$map, main = "Classified", frac = 0.25, center = c(0.6, 0.45),
-          overview = FALSE)
+# the colors it was derived from. The window is a quarter of each axis,
+# centered at 60 % along the tube and 45 % around it. Both panels are turned
+# with rot() from the overview figure, so depth runs down the page.
+quarter <- function(r) {
+  e <- as.vector(terra::ext(r)); w <- e[2] - e[1]; h <- e[4] - e[3]
+  terra::ext(e[1] + 0.475 * w, e[1] + 0.725 * w,
+             e[3] + 0.325 * h, e[3] + 0.575 * h)
+}
+scan_win  <- rot(terra::crop(rgb, quarter(rgb)))
+class_win <- rot(terra::crop(result$map, quarter(result$map)))
+terra::RGB(scan_win) <- 1:3
+
+# The map panel is wider by the 1.4 inch of its legend margin, so both
+# windows are drawn at the same size.
+graphics::layout(matrix(1:2, nrow = 1), widths = c(2, 3.4))
+op <- graphics::par(mar = mar_p)
+# Drawing the 99th percentile of a sample of pixel values (all three bands)
+# as full brightness lightens a dark scan; the classified colors are unchanged.
+hi <- stats::quantile(unlist(terra::spatSample(rgb, 1e5, values = TRUE,
+                                               na.rm = TRUE)), 0.99)
+terra::plotRGB(scan_win, maxcell = Inf, scale = hi, zlim = c(0, hi),
+               mar = mar_p)
+graphics::title(main = "Scan")
+# The right margin holds the class legend.
+terra::plot(class_win, maxcell = Inf, axes = FALSE, main = "Classified",
+            mar = c(0.4, 0.4, 1.8, 7), plg = list(cex = 1))
 graphics::par(op)
+graphics::layout(1)
 ```
 
-```{r soil-plot, fig.height = 4.5, fig.cap = "Soil classes and how similar they are in color. The tree joins classes that lie close together in the perceptual CIELAB color space at lower heights; classes joined only near the top differ most in color.", fig.alt = "Soil classification map beside a legend and a dendrogram of inter-class distances in LAB color space."}
-plot_soil_classification(result)
+```{r soil-plot, echo = FALSE, fig.width = 6.5, fig.height = 6.5, out.width = if (knitr::is_latex_output()) "80%", fig.cap = "Soil classes and how similar they are in color. Left: the class map of the whole tube, turned so that depth runs down the page. Middle: each class with its share of the area and the mean color distance of its pixels to the class centroid. Right: a tree that joins classes lying close together in the perceptual CIELAB color space at short distances; classes joined only at long distances differ most in color.", fig.alt = "The class map of the whole tube, depth running down the page, beside a legend of the classes and a dendrogram of inter-class distances in LAB color space."}
+# The class map turned like the panels above, so depth runs down the page.
+result_rot     <- result
+result_rot$map <- rot(result$map)
+plot_soil_classification(result_rot)
 ```
 
 `analyze_soil_texture()` describes how brightness varies from pixel to pixel,
@@ -1494,11 +1593,19 @@ when many pairs occur about equally often, which means an irregular texture;
 correlation measures how well a pixel's gray level predicts that of its
 neighbor. Further statistics, such as contrast, are available through
 `metrics`. The result is one raster per statistic, each cell holding the value
-for the window centered on it (Figure \@ref(fig:soil-texture)).
+for the window centered on it (Fig. \@ref(fig:soil-texture)).
 
-```{r soil-texture, fig.cap = "Texture of the scan in a 5 x 5 pixel moving window (window, adjustable), measured with four gray-level co-occurrence matrix (GLCM) statistics: variance, second moment, correlation and entropy. Gray levels are reduced to 12 (grays, adjustable) before the matrices are built.", fig.alt = "Four GLCM texture rasters of the scan: variance, second moment, correlation and entropy."}
+```{r soil-texture, fig.cap = "Texture of a 1000 x 1000 pixel window of the scan, in a 5 x 5 pixel moving window (window, adjustable), measured with four gray-level co-occurrence matrix (GLCM) statistics: variance, second moment, correlation and entropy. Gray levels are reduced to 12 (grays, adjustable) before the matrices are built.", fig.alt = "Four GLCM texture rasters of the scan: variance, second moment, correlation and entropy."}
+# A 1000 x 1000 pixel window around x = 5500, y = 1400, the window of the
+# diameter figure. The moving window visits every pixel, so the full scan
+# takes minutes.
+e  <- terra::ext(rgb)
+px <- terra::res(rgb)
+tex_win <- terra::ext(e[1] + 5000 * px[1], e[1] + 6000 * px[1],
+                      e[4] - 1900 * px[2], e[4] -  900 * px[2])
+
 tex <- analyze_soil_texture(
-  rgb,
+  terra::crop(rgb, tex_win),
   grays   = 12,
   window  = c(5, 5),
   metrics = c("variance", "second_moment", "correlation", "entropy")
@@ -1509,26 +1616,35 @@ terra::plot(tex)
 The soil directly around roots, the rhizosphere, can differ from the bulk soil.
 `create_root_buffer()` draws a band of chosen width around every root, called
 the halo, so that color or texture can be compared between roots, their halo
-and the remaining soil. Figures \@ref(fig:root-buffer-1) to \@ref(fig:root-buffer-3)
-show halos of 3 and 10 pixels, and Figure \@ref(fig:rgb-zones) compares the
-brightness of the three groups.
+and the remaining soil. The example uses halos of 3 and 10 pixels
+(Figs. \@ref(fig:root-buffer-1) to \@ref(fig:root-buffer-3)) and compares the
+brightness of the three groups (Fig. \@ref(fig:rgb-zones)).
 
 ```{r root-buffer, fig.cap = c("Halo only (roots excluded): the soil pixels within 3 pixels of any root, measured over a square neighborhood (width, adjustable). The outlined region is magnified in the next figure.", "Magnified region of the 3-pixel halo above, at native resolution.", "The same window with a 10-pixel halo (roots excluded)."), fig.alt = c("Rhizosphere halo of width 3 pixels around each root, with the magnified region outlined.", "The same halo magnified to native resolution.", "The same window with a halo of width 10 pixels around each root.")}
 halo <- create_root_buffer(root_layer, width = 3, halo_only = TRUE,
                            kernel = "circle")
-zoom_plot(halo, main = "Rhizosphere halo (width 3)", frac = 0.1)
+halo_win <- zoom_plot(halo, main = "Rhizosphere halo (width 3)", frac = 0.1)
 
-# Same window as the 3 px halo above: default center and the same frac.
-halo10 <- create_root_buffer(root_layer, width = 10, halo_only = TRUE,
+# Only the magnified window of the 10 px halo is shown, so it is computed on
+# that window plus a 20 pixel margin, which keeps the halo at the window's
+# edge the same as on the full image. create_root_buffer() returns its halo on
+# its own grid, not on the grid of root_layer, and the window above is in the
+# halo's grid; the root image is put on that grid before cutting, and the
+# 10 px halo gets the cut-out's extent back.
+root_px <- root_layer
+terra::ext(root_px) <- terra::ext(halo)
+pad    <- 20 * terra::res(halo)[1]
+cutout <- terra::crop(root_px, terra::extend(halo_win, pad))
+halo10 <- create_root_buffer(cutout, width = 10, halo_only = TRUE,
                              kernel = "circle")
-zoom_plot(halo10, main = "Rhizosphere halo (width 10)", frac = 0.1,
-          overview = FALSE)
+terra::ext(halo10) <- terra::ext(cutout)
+terra::plot(terra::crop(halo10, halo_win), maxcell = Inf,
+            main = "Rhizosphere halo (width 10) - inset (10x)")
 ```
 
 ```{r rgb-zones, fig.height = 4, fig.cap = "Distribution of pixel brightness (mean of the red, green and blue values) for three groups: root pixels, the soil in the 3-pixel halo around the roots (roots excluded), and all remaining soil (bulk peat).", fig.alt = "Three density curves of pixel brightness: root pixels, the halo of soil immediately around the roots, and the remaining bulk peat."}
-# A 3 px halo with roots excluded, so the three groups do not overlap.
-halo_only <- create_root_buffer(root_layer, width = 3, halo_only = TRUE,
-                                kernel = "circle")
+# The 3 px halo from above, roots excluded, so the three groups do not overlap.
+halo_only <- halo
 
 # The unweighted mean of the three channels. This is not luminosity: a
 # perceptual luminance weights green far above blue, and `tube_coloration()`
@@ -1570,7 +1686,8 @@ graphics::legend("topright", bty = "n", lwd = 2, col = cols[names(dens)],
 
 # Part III: Flatbed scans
 
-Flatbed scans of excavated, washed roots are the standard source for
+Flatbed scans of roots extracted from soil cores and washed are the standard
+source for
 morphological root traits such as length, diameter and their distributions.
 They have no depth axis, but they show roots laid flat and unobstructed, which
 also allows the branching structure to be analyzed. Because the preparation
@@ -1595,8 +1712,11 @@ preparation steps carry over.
 Segmented flatbed images often contain isolated specks of a few pixels, such
 as soil particles or dust, and small holes inside roots. Specks would be
 counted as tiny separate roots, and holes become small loops in the skeleton.
-`clean_image()` removes both up to a chosen size. Figures \@ref(fig:fb-clean-1)
-to \@ref(fig:fb-clean-3) show part of the example scan before and after cleaning.
+`clean_image()` removes both up to a chosen size (Figs. \@ref(fig:fb-clean-1)
+to \@ref(fig:fb-clean-3)).
+Size alone also removes short root fragments and keeps large round objects
+such as air bubbles; two optional shape tests, `keep_elongated` and
+`drop_blobs_upto_fill`, handle those cases (see `?clean_image`).
 
 ```{r fb-clean, fig.cap = c("Segmented flatbed scan before cleaning. The outlined window is magnified in the next two figures.", "Magnified window before cleaning: small specks are visible.", "The same window after cleaning, which removes objects and fills holes of up to 50 pixels (drop\\_objects\\_upto, fill\\_holes\\_upto; adjustable)."), fig.alt = c("Whole segmented flatbed scan with the magnified window outlined.", "Magnified window before cleaning, with small specks visible.", "Magnified window after cleaning, without specks.")}
 data(flatbed_scan_example)
@@ -1632,8 +1752,13 @@ zoom_plot(fb_clean, main = "After cleaning", frac = fb_frac, center = fb_ctr,
 The skeleton of a cleaned image still carries short side branches, spurs,
 where the outline of a root is uneven. They are not roots, but each adds a tip
 and a branch point. `prune_skeleton()` removes terminal branches shorter than
-a chosen length. Figures \@ref(fig:fb-skeleton-1) and \@ref(fig:fb-skeleton-2)
-compare the same window before and after pruning.
+a chosen length. A length alone does not fit every root, because a spur starts
+at the center line: on a thick root it can be longer than a short lateral of a
+thin root and still be only a bump in the outline. `prune_skeleton()`
+therefore also removes, by default, a terminal branch that reaches beyond the
+surface of the root it sits on by less than half that root's radius
+(`min_protrusion_ratio = 0.5`; Figs. \@ref(fig:fb-skeleton-1) and
+\@ref(fig:fb-skeleton-2)).
 
 ```{r fb-skeleton, fig.cap = c("Skeleton of the magnified window before pruning; short side branches (spurs) run off the main roots.", "The same window after pruning, which removes terminal branches shorter than 50 pixels (min\\_length, adjustable)."), fig.alt = c("Magnified window of the flatbed skeleton with short spurs along the roots.", "The same window after pruning, with the spurs removed.")}
 fb_skl <- skeletonize_image(fb_clean, verbose = FALSE)
@@ -1659,8 +1784,8 @@ zoom_plot(fb_skl_pruned, main = "After pruning", frac = fb_frac,
 Branching structure is shown here for flatbed scans only. `branch_order_map()`
 takes a skeleton and a segmented root image, so the function itself does not
 depend on where the image came from, but the result is clearest where a
-continuous root system, or a continuous fragment of one, is visible, as in
-excavated roots. In a minirhizotron image a root can leave the tube surface for
+continuous root system, or a continuous fragment of one, is visible, as in a
+flatbed scan, where roots lie flat and unobstructed. In a minirhizotron image a root can leave the tube surface for
 a short stretch, which interrupts the path along which branch order is counted.
 
 `branch_order_map()` traces the skeleton into segments, the stretches of root
@@ -1669,13 +1794,15 @@ branching network. One problem has to be solved on the way. Where two roots
 cross in the image, the skeleton shows a point where four arms meet, which
 looks like a branch point although nothing branched.
 
-Rootopia separates the two cases by direction. At a point where four or more
-arms meet, it pairs arms that continue in nearly opposite directions, so that
-each root runs straight through the crossing; by default, a root may bend by up
-to 60 degrees there. Arms that find no partner are treated as branches. Where
+Rootopia separates the two cases mainly by direction. At a point where four or
+more arms meet, it pairs arms that continue in nearly opposite directions; by
+default, a root may bend by up to 60 degrees there. Where two ways of pairing
+are about equally straight, as at a shallow crossing, arms of similar width are
+paired, so each root keeps its width through the crossing. Arms that find no
+partner are treated as branches. Where
 three arms meet, the point is always a branch point, and the arm that best
 continues the parent root, judged by straightness and diameter, is taken as
-the parent. `r if (file.exists("figures/node_gallery.png")) "Figure \\@ref(fig:node-gallery-file) shows how this reads a set of synthetic examples, each color one root." else ""`
+the parent`r if (file.exists("figures/node_gallery.png")) " (Fig. \\@ref(fig:node-gallery-file))" else ""`.
 
 ```{r fb-graph, results = "hide"}
 # The segment graph over a whole tray is the slowest step in this article.
@@ -1688,7 +1815,7 @@ order_res <- branch_order_map(
 )
 ```
 
-```{r node-gallery-file, echo = FALSE, out.width = "100%", eval = file.exists("figures/node_gallery.png"), fig.cap = "Ten synthetic junctions (points where center lines meet or cross) as branch\\_order\\_map() reads them at default settings. Each hue is one root, laterals are darker tones of the root they leave, and dashed lines are the input center lines.", fig.alt = "Ten panels in two rows, each a synthetic node traced at default settings. Each root is one hue, laterals are darker tones of the root they leave, axes are drawn wider than branches, and the input centerlines are dashed on top. The top row holds three three-arm junctions, an axis with two forward-sweeping laterals, and a square crossing. The bottom row holds a 20-degree crossing, the same crossing with one root much thicker than the other, a crossing with two thin laterals, a crossing with a lateral at 45 degrees, and three roots meeting at one point with a stub on every arm."}
+```{r node-gallery-file, echo = FALSE, out.width = "100%", eval = file.exists("figures/node_gallery.png"), fig.cap = "Ten synthetic junctions (points where center lines meet or cross) as branch\\_order\\_map() reads them at default settings, one row per kind: branch points (1-4), crossings (5-7), and crossings with a lateral or a third root (8-10). Each hue is one root, laterals are darker tones of the root they leave, and dashed lines are the input center lines.", fig.alt = "Ten panels in three rows, each a synthetic node traced at default settings. Each root is one hue, laterals are darker tones of the root they leave, axes are drawn wider than branches, and the input centerlines are dashed on top. The first row holds four branch points: three three-arm junctions and an axis with two forward-sweeping laterals. The second row holds three crossings: a square crossing, a 20-degree crossing, and the same crossing with one root much thicker than the other. The third row holds a crossing with a lateral at 70 degrees, a crossing with a lateral at 45 degrees, and three roots meeting at one point with a stub on every arm."}
 knitr::include_graphics("figures/node_gallery.png")
 ```
 
@@ -1696,9 +1823,19 @@ knitr::include_graphics("figures/node_gallery.png")
 invisible(NULL)
 ```
 
-Very shallow crossings, below about 20 degrees, cannot be resolved: the two
-center lines share several pixels, and the skeleton shows two separate branch
-points instead of one crossing.
+Thinning does not always leave a crossing as one point. Where two roots
+overlap over some distance, it often leaves two points of three arms each,
+joined by a short bridge, and the crossing would then read as two branch
+points. Rootopia merges such a pair into one crossing before pairing the arms,
+but only when the bridge is no longer than two roots of the measured widths
+crossing at the measured angle would leave, and when both roots run straight
+through and are of similar width. Two thin laterals leaving a thick root on
+opposite sides at almost the same height fail the width test and stay
+branches.
+
+Very shallow crossings, below about 20 degrees, cannot be resolved and are not
+merged: the two center lines share several pixels, and the skeleton shows two
+separate branch points instead of one crossing.
 
 ## Branch order
 
@@ -1708,26 +1845,32 @@ directions (Freschet *et al.* 2021): the developmental approach counts outward
 from the base, the morphometric approach inward from the tips, and the
 topological approach sums the links from the tips inward (see their Fig. 4
 and Box 1 for the definitions). Rootopia computes
-four schemes at once, so a number is meaningful only together with the
+five schemes at once, so a number is meaningful only together with the
 scheme.
 
 | Rootopia column | Counts from | Order 1 is | Corresponds to |
 |---------------------------------|--------------------|--------------------|--------------------|
 | `order_from_base` | the base outward, per root | the main axis | developmental approach |
 | `strahler_order` | the tips inward, per segment | a terminal segment | morphometric approach |
+| `topological_order` | the tips inward, per segment | a terminal segment | topological approach |
 | `order_from_tip` | the tips inward, per segment | a terminal segment | -- |
 | `root_max_order_from_tip` | the tips inward, per root | a root without branches | -- |
 
 `order_from_base` follows the developmental approach, but numbers the main
 axis 1, where Freschet *et al.* (2021) number it 0. `strahler_order` is the
 morphometric approach: terminal segments are 1, and the order rises only where
-two segments of equal order meet. `order_from_tip` instead rises at every
-branching, one above its highest child, so it measures how deep the hierarchy
-goes; `root_max_order_from_tip` carries that value along a whole root.  The
-topological approach, in which the order at the base equals the number of
-tips, is not computed. `r if (file.exists("figures/synthetic_orders.png")) "Figure \\@ref(fig:orders-file) shows all four schemes on one synthetic root system." else ""`
+two segments of equal order meet. `topological_order` is the topological
+approach: terminal segments are 1, every other segment is the sum of its
+children, and the basal segment holds the number of tips. `order_from_tip`
+instead rises at every branching, one above its highest child, so it measures
+how deep the hierarchy goes. `root_max_order_from_tip` carries the value at a
+root's base along the whole root. Because `order_from_tip` also rises at the
+junctions along one root, a main axis with four unbranched laterals gets 5 and
+its laterals 1, and the orders present can skip numbers`r if (file.exists("figures/synthetic_orders.png")) " (Fig. \\@ref(fig:orders-file))" else ""`.
+It is not the reverse of `order_from_base`, which counts generations of roots,
+and it matches none of the three approaches.
 
-```{r orders-file, echo = FALSE, out.width = "100%", eval = file.exists("figures/synthetic_orders.png"), fig.cap = "One synthetic root system colored by each of the four branch order schemes in the table above (order\\_from\\_tip, strahler\\_order, order\\_from\\_base, root\\_max\\_order\\_from\\_tip). Color is the order of a segment; the orders each scheme assigns are printed beneath.", fig.alt = "The same synthetic branching system drawn four times, colored by order_from_tip, strahler_order, order_from_base and root_max_order_from_tip, with the orders each scheme produced printed beneath."}
+```{r orders-file, echo = FALSE, out.width = if (knitr::is_latex_output()) "70%" else "100%", eval = file.exists("figures/synthetic_orders.png"), fig.cap = "One synthetic root system colored by each of the five branch order schemes in the table above (order\\_from\\_tip, strahler\\_order, topological\\_order, order\\_from\\_base, root\\_max\\_order\\_from\\_tip). Color is the order of a segment; the orders each scheme assigns are printed beneath.", fig.alt = "The same synthetic branching system drawn five times, colored by order_from_tip, strahler_order, topological_order, order_from_base and root_max_order_from_tip, with the orders each scheme produced printed beneath."}
 knitr::include_graphics("figures/synthetic_orders.png")
 ```
 
@@ -1735,8 +1878,39 @@ knitr::include_graphics("figures/synthetic_orders.png")
 invisible(NULL)
 ```
 
+Counting from the base, and rooting the Strahler and topological orders,
+requires knowing where the base is. `branch_order_map()` sets it in one of two ways. From root
+thickness: the thickest root of each connected root system, by length-weighted
+mean diameter, becomes the base. This needs no input, and it applies to every
+root system that has no crown. From a crown: `pick_crowns()` lets you click the
+crown of each root system, image by image, and `branch_order_map()` takes the
+clicks through its `crowns` argument; the root under a click becomes the base.
+Thickness finds the base when the main axis is the thickest root, as in an
+intact root system that tapers from the crown outward. In a fragment, for
+example from a soil core, two roots can be about equally thick; thickness then
+cannot tell which one is the axis, and a crown settles it. The Strahler and
+topological orders also need an end of that root, the thicker free end, so
+along a root of even width the choice between its two ends is arbitrary. A
+base at the wrong end reverses both orders along the main axis, while
+`order_from_base` can still be right.
+
+```{r crowns, eval = FALSE}
+crowns <- pick_crowns(list.files("path/to/masks", full.names = TRUE),
+                      out_csv = "crowns.csv")
+one    <- crowns[crowns$file == "scan_01.png", c("row", "col")]
+order_res <- branch_order_map(skel = fb_skl, mask = fb_clean, crowns = one,
+                              order = "order_from_base", unit = "cm", dpi = 1200)
+```
+
+`r if (file.exists("figures/crown_orders.png")) "In a root system that tapers from the crown, the trunk is the thickest root and becomes the base without a crown. In a fragment with two equally thick roots, a crown on one root and a crown on the other give different orders for the same segments, from the base, by Strahler and by topology (Fig. \\@ref(fig:crown-file)). The other two schemes count from the tips and do not depend on the base." else ""`
+
+```{r crown-file, echo = FALSE, out.width = "100%", eval = file.exists("figures/crown_orders.png"), fig.cap = "order\\_from\\_base (top), strahler\\_order (middle) and topological\\_order (bottom) on synthetic roots. Left: a root system that tapers from the crown, with the base from root thickness. Middle and right: a fragment with two equally thick roots, with the base from a crown (x) on one root or on the other. Color is the order of each segment; the root outline is light gray.", fig.alt = "Nine panels in three rows: order from base on top, Strahler order in the middle and topological order below. The left column shows a tapering branching root system with the base found from thickness. The middle and right columns show the same fragment of two roots of equal width with branched laterals, with a crown marked on one root in the middle and on the other root on the right, giving different orders."}
+knitr::include_graphics("figures/crown_orders.png")
+```
+
 The result of `branch_order_map()` also contains, per segment, its length,
-diameter, number of tips and branch points, summarized per order class.
+diameter, number of tips and branch points, summarized per order class. Given
+the color scan as `rgb`, it also gives each segment's mean color.
 
 ## Root diameter
 
@@ -1744,7 +1918,7 @@ Root diameter, measured along the skeleton as in Part I, is one of the main
 morphological traits of washed roots. Its distribution separates fine from
 coarse roots, and `modal_peaks()` finds the modes of the distribution where
 there is more than one. In the example scan the distribution has one peak and
-a long tail toward coarse roots (Figure \@ref(fig:flatbed-diameter)).
+a long tail toward coarse roots (Fig. \@ref(fig:flatbed-diameter)).
 
 ```{r flatbed-diameter, fig.height = 3.2, fig.cap = "Distribution of root diameters in the flatbed window, one value per skeleton pixel.", fig.alt = "Histogram of root diameters across the flatbed window."}
 diam_fb   <- root_diameter(fb_clean, skeleton_img = fb_skl_pruned,
@@ -1764,7 +1938,12 @@ ggplot(data.frame(diameter = diam_vals), aes(x = diameter)) +
 Where two roots cross and the crossing cannot be resolved, the network
 contains a closed loop that the plant did not grow. `network_metrics()` counts
 such loops, which makes it a quality check for the tracing: many loops point
-to unresolved crossings or remaining holes in the segmented root image.
+to unresolved crossings or remaining holes in the segmented root image. Orders
+counted from the tips cannot reach a segment on a loop, so segments on a loop
+would get no `order_from_tip` or `strahler_order`. `branch_order_map()`
+therefore opens each loop at its thinnest segment, for the ordering only, and
+leaves lengths unchanged; `open_cycles = FALSE` leaves those segments
+unordered.
 
 ```{=latex}
 \newpage
@@ -1807,8 +1986,9 @@ follow the `unit` and `dpi` arguments; the tables assume centimeters.
 |------------------------------------|------------|----------------------------------------|
 | `length` | cm | segment length |
 | `mean_diameter` | cm | mean diameter of the segment |
-| `order_from_base`, `order_from_tip`, `strahler_order`, `root_max_order_from_tip` | count | branch order, by scheme |
+| `order_from_base`, `order_from_tip`, `strahler_order`, `topological_order`, `root_max_order_from_tip` | count | branch order, by scheme |
 | `n_tips`, `n_branch_points` | count | tips and branch points |
+| `mean_R`, `mean_G`, `mean_B` | image values | mean color along the segment, when `rgb` is given |
 
 ## Packages this builds on
 
@@ -1861,14 +2041,22 @@ research with minirhizotrons. *Environmental and Experimental Botany* 45:
 Kimura K, Kikuchi S, Yamasaki S (1999) Accurate root length measurement by
 image analysis. *Plant and Soil* 216: 117-127. doi:10.1023/A:1004778925316
 
+Otsu N (1979) A threshold selection method from gray-level histograms. *IEEE
+Transactions on Systems, Man, and Cybernetics* 9: 62-66.
+doi:10.1109/TSMC.1979.4310076
+
 Peters B, Blume-Werry G, Gillert A, *et al.* (2023) As good as human experts in
 detecting plant roots in minirhizotron images but efficient and reproducible:
 the convolutional neural network "RootDetector". *Scientific Reports* 13: 1399.
 doi:10.1038/s41598-023-28400-x
 
+Seethepalli A, Dhakal K, Griffiths M, Guo H, Freschet GT, York LM (2021)
+RhizoVision Explorer: open-source software for root image analysis and
+measurement standardization. *AoB PLANTS* 13: plab056. doi:10.1093/aobpla/plab056
+
 Smith AG, Han E, Petersen J, *et al.* (2022) RootPainter: deep learning
 segmentation of biological images with corrective annotation. *New Phytologist*
-236: 774-791.
+236: 774-791. doi:10.1111/nph.18387
 
 Tsang I, Percival-Alwyn L, Rawsthorne S, Cockram J, Leigh F, Atkinson JA
 (2026) pyRootHair: machine learning accelerated software for high-throughput

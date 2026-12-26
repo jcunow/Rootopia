@@ -214,9 +214,16 @@ e <- terra::ext(root_layer)
 root_layer <- terra::crop(root_layer, terra::ext(e[1] + e[2] / 4, e[2], e[3], e[4]))
 terra::plot(root_layer, maxcell = Inf)
 
-# create circumferential zones
+# Length is measured on the skeleton, the one-pixel center line; on the
+# segmented image every pixel across a root's width would count as length.
+# Giving it the segmentation's extent keeps the slices of both on one grid.
+skl <- skeletonize_image(root_layer, verbose = FALSE)
+terra::ext(skl) <- terra::ext(root_layer)
+
+# create circumferential zones, the same rows in both images
 n_slices <- 48
-slices <- slice_rotation(root_layer, n_slices)
+slices     <- slice_rotation(root_layer, n_slices)
+skl_slices <- slice_rotation(skl,        n_slices)
 
 # tallies from the binary mask: roots = 1, soil/background = 0
 n_root <- function(s) { v <- terra::values(s, mat = FALSE); sum(v > 0,  na.rm = TRUE) }
@@ -224,8 +231,8 @@ n_soil <- function(s) { v <- terra::values(s, mat = FALSE); sum(v == 0, na.rm = 
 
 slice_traits <- data.frame(
   slice   = seq_len(n_slices),
-  rootlen = sapply(slices, root_length, unit = "cm", dpi = 150,
-                   show_messages = FALSE),  # cm
+  rootlen = sapply(skl_slices, root_length, unit = "cm", dpi = 150,
+                   show_messages = FALSE),  # cm, from the skeleton
   rootpx  = sapply(slices, n_root),
   soilpx  = sapply(slices, n_soil)
 )

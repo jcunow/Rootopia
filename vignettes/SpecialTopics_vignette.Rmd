@@ -41,8 +41,8 @@ questions: classifying soil/soil material by color, quantifying soil
 surface texture, building a rhizosphere "halo" zone around roots, and
 measuring root turnover between time points.
 
-All examples use the bundled Oulanka 2023 example rasters, so you can run
-them as-is.
+All examples use the bundled Oulanka example data, so you can run them
+as-is.
 
 ---
 
@@ -54,8 +54,11 @@ nearest-centroid matching in CIE LAB color space. Pixels too far from any
 centroid are left "unclassified".
 
 ```{r soil-classify, fig.alt=c("RGB minirhizotron scan, full view with the magnified region outlined.", "The same scan magnified to native resolution.", "Class map: every pixel assigned to a soil or material class by color.", "The class map magnified to native resolution.")}
-img <- load_flexible_image(rgb_Oulanka2023_Session03_T067,
-                           output_format = "spatrast", scale = "none")
+# The bundled RGB scan is a JPEG read as 0-1; the classifier expects 0-255.
+rgb_file <- system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+                        package = "Rootopia")
+img <- load_flexible_image(rgb_file, output_format = "spatrast",
+                           scale = "to_255")
 # original image
 zoom_plot(img, main = "Soil classification")
 
@@ -131,11 +134,38 @@ result <- classify_soil_rgb(img, centroids = cents)
 zoom_plot(result$map, main = "Soil classification")
 ```
 
-> **Note**: provide a class for **every** material in your scans. Because
-> classification is nearest-centroid, any material without its own class is
-> snapped into whichever defined class sits closest. `build_soil_centroids()`
-> prints intra-class spread and inter-class distances to help you tune
-> `MAX_DIST` before running the full classification.
+> **Note**: provide a class for **every** material in your scans. A material
+> without its own class is snapped into whichever defined class sits closest,
+> unless it lies beyond that class's limit. `build_soil_centroids()` prints
+> intra-class spread and inter-class distances to help you check the classes
+> before running the full classification.
+
+With at least 10 picks per class -- for example pixel values cut from
+representative patches -- `build_soil_centroids()` can set the limits itself.
+`max_dist = "auto"` (the default) describes each class by its mean and its
+covariance in LAB, so a class may spread more in color than in lightness. A
+pixel goes to the class it fits best and stays unclassified beyond that
+class's edge; `coverage` in `classify_soil_rgb()` is the share of a class's
+own pixels inside that edge (default 0.999):
+
+```{r soil-centroids-auto, eval = FALSE}
+# patch_picks: same format as `picks`, but >= 10 rows per class
+cents  <- build_soil_centroids(patch_picks)               # max_dist = "auto"
+result <- classify_soil_rgb(img, centroids = cents)       # coverage = 0.999
+result <- classify_soil_rgb(img, centroids = cents,
+                            coverage = c(region3 = 0.99)) # tighter edge for one class
+```
+
+`pick_class_pixels()` collects such picks by clicking on the scan, one class
+at a time, each click taking the 3 x 3 pixels around it. Given the root mask,
+`scope = "soil"` refuses clicks on roots, so root color cannot leak into a
+soil class. Its table goes to `build_soil_centroids()` as it is:
+
+```{r soil-picker, eval = FALSE}
+picks <- pick_class_pixels(img, classes = c("region1", "region2", "region3"),
+                           scope = "soil", mask = root_mask)
+cents <- build_soil_centroids(picks)
+```
 
 See `?classify_soil_rgb` for the full description of the centroid table
 format and the `prior`/`alpha` blending workflow for iterative refinement.
@@ -177,7 +207,8 @@ pixel -- a simple proxy for the rhizosphere / diffusion zone. With
 roots themselves).
 
 ```{r root-buffer, fig.alt=c("Rhizosphere halo of width 3 pixels around each root.", "Halo only, width 10 pixels.", "Roots together with their width-10 halo.")}
-seg  <- load_flexible_image(seg_Oulanka2023_Session03_T067, select_layer = 2)
+data(seg_Oulanka2024_Session03_T054)
+seg  <- load_flexible_image(seg_Oulanka2024_Session03_T054, select_layer = 2)
 halo <- create_root_buffer(seg, width = 3, halo_only = TRUE, kernel = "circle")
 zoom_plot(halo, main = "Rhizosphere halo (width 3)")
 
