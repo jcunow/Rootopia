@@ -119,3 +119,20 @@ test_that("rhythmicity and fit_sine_curve reject malformed input", {
   expect_error(rhythmicity(1:10, 1:10, fix_period = "24"), "must be numeric")
   expect_error(rhythmicity(1:10, 1:10, method = "wald"), "must be one of")
 })
+
+test_that("the fit reports positive amplitude and period and a peak in [0, period)", {
+  set.seed(1)
+  x <- seq(0, 48, length.out = 100)
+  # 1.5 * sin(2*pi/24 * (x + 4)) peaks at 24/4 - 4 = 2
+  y <- 1.5 * sin(2 * pi / 24 * (x + 4)) + 4 + stats::rnorm(100, 0, 0.3)
+  starts <- list(list(amp = -3, phase = 0, offset = 0, period = 24),
+                 list(amp =  3, phase = 0, offset = 0, period = -24))
+  for (st in starts) {
+    r <- rhythmicity(x, y, fix_period = NULL, par_start = st)
+    expect_gt(r$amplitude, 0)
+    expect_gt(r$period, 0)
+    expect_gte(r$peak_position, 0)
+    expect_lt(r$peak_position, r$period)
+    expect_equal(unname(r$peak_position), 2, tolerance = 0.5)
+  }
+})

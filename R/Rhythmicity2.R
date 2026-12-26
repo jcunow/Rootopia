@@ -21,10 +21,10 @@
 #'   and not estimated. If NULL (default), period is estimated.
 #'
 #' @return A list containing:
-#'   - amp: Estimated amplitude
-#'   - phase: Estimated phase (modulo period)
+#'   - amp: Estimated amplitude, always positive
+#'   - phase: Estimated phase, in [0, period)
 #'   - offset: Estimated offset
-#'   - period: Estimated or fixed period
+#'   - period: Estimated or fixed period, positive for an estimated period
 #'   - tss: Total sum of squares
 #'   - rss: Residual sum of squares
 #'   - R2: Coefficient of determination
@@ -92,6 +92,22 @@ fit_sine_curve <- function(x, y, par_start = list(amp=3, phase=0, offset=0, peri
     period <- nls.out$par["period"]
   }
   
+  # The optimizer may settle on a negative period or a negative amplitude.
+  # Both describe the same curve as a form with positive period and amplitude:
+  # sin(2*pi/(-P) * u) = -sin(2*pi/P * u), and -a*sin(t) = a*sin(t + pi), a
+  # half-period shift of the phase. Reporting that form keeps the phase, and
+  # the peak position derived from it, on [0, period) and at a maximum rather
+  # than a minimum.
+  if (period < 0) {
+    period <- -period
+    amp    <- -amp
+  }
+  if (amp < 0) {
+    amp   <- -amp
+    phase <- phase + period / 2
+  }
+  phase <- phase %% period
+
   n <- length(y)
   k <- ifelse(is.null(fix_period), 4, 3)  # number of estimated parameters
   
@@ -158,12 +174,13 @@ fit_sine_curve <- function(x, y, par_start = list(amp=3, phase=0, offset=0, peri
 #'
 #' @return A named list with the following elements:
 #' \itemize{
-#'   \item \code{amplitude}: Fitted amplitude
-#'   \item \code{phase}: Fitted phase
+#'   \item \code{amplitude}: Fitted amplitude, always positive
+#'   \item \code{phase}: Fitted phase, in [0, period)
 #'   \item \code{offset}: Fitted offset
 #'   \item \code{period}: Fitted or fixed period
 #'   \item \code{peak_position}: Position of the first peak, in the units of
-#'     \code{x}, computed as \code{(period/4 - phase) mod period}. For slice
+#'     \code{x}, computed as \code{(period/4 - phase) mod period}, so it lies
+#'     in [0, period) and marks a maximum of the fitted curve. For slice
 #'     indices it is the slice at which the fitted curve peaks
 #'   \item \code{R2}: Coefficient of determination
 #'   \item \code{residual_se}: Residual standard error (F-test only)
