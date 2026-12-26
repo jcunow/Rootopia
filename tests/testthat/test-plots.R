@@ -47,3 +47,31 @@ test_that("plot_soil_classification writes a PNG", {
   suppressWarnings(plot_soil_classification(cls, save_png = f))
   expect_true(file.exists(f))
 })
+
+test_that("soil palette gives every class its own color, named or not", {
+  cents <- data.frame(class = c("organic", "mineral", "root"),
+                      L = c(30, 60, 70), A = c(5, 4, 2), B = c(12, 20, 25))
+  named <- c(root = "#D4B483", unclassified = "#FF69B4")
+  for (mode in c("contrast", "vibrant")) {
+    pal <- .soil_palette(cents, mode, named, named)
+    expect_named(pal, c("1", "2", "3", "0"))
+    expect_equal(anyDuplicated(pal[1:3]), 0L)
+    expect_equal(unname(pal["3"]), "#D4B483")          # named class keeps its color
+    expect_equal(unname(pal["0"]), "#FF69B4")
+  }
+})
+
+
+test_that("render_order_overlay keeps a 1-px line when it shrinks the image", {
+  skip_if_not_installed("png")
+  # shrink = "max" reduces the layers itself, so the PNG has one pixel per
+  # block and the line is in every row. What shrink = "sample" shows depends
+  # on how the graphics device scales the raster, so it is not tested.
+  segs <- list(list(coords = cbind(1:3000, rep(301L, 3000))))
+  f_max <- tempfile(fileext = ".png")
+  render_order_overlay(segs, 2, c(3000L, 600L), f_max, max_side = 300)
+  p <- png::readPNG(f_max)
+  rows_with_line <- sum(rowSums(p[, , 1] < 0.95 | p[, , 2] < 0.95 |
+                                p[, , 3] < 0.95) > 0)
+  expect_equal(rows_with_line, 300)
+})
