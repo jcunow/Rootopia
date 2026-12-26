@@ -97,6 +97,7 @@ reference:
       - convert_root_units
       - order_classification_map
       - prune_terminal_segments
+      - pick_crowns
       - render_order_overlay
       - plot_order_window
 
@@ -135,6 +136,7 @@ reference:
       - analyze_soil_texture
       - classify_soil_rgb
       - build_soil_centroids
+      - pick_class_pixels
       - plot_soil_classification
 
   - title: "Distribution analysis"
@@ -166,12 +168,13 @@ reference:
 
 
   - title: "Example data"
-    desc: "Built-in example images from the Oulanka 2023 field campaign."
+    desc: "Built-in example images from the Oulanka minirhizotron and flatbed campaigns."
     contents:
+      - seg_Oulanka2024_Session03_T054
+      - skl_Oulanka2024_Session03_T054
       - seg_Oulanka2023_Session01_T067
       - seg_Oulanka2023_Session03_T067
       - skl_Oulanka2023_Session01_T067
       - skl_Oulanka2023_Session03_T067
-      - rgb_Oulanka2023_Session03_T067
       - TurnoverDPC_data
       - flatbed_scan_example
