@@ -13,6 +13,9 @@
 #   .rgb_to_lab()
 #   .lab_to_rgb_hex()
 #   .assign_nearest_centroid()
+#   .fit_gaussian_class()
+#   .assign_gaussian()
+#   .soil_per_class()
 #   .default_soil_centroids()
 # =============================================================================
 
@@ -89,6 +92,98 @@
 }
 
 
+# Covariance columns of a centroid table built with max_dist = "auto": the six
+# distinct entries of each class's symmetric 3 x 3 LAB covariance matrix.
+.soil_cov_cols <- c("S_LL", "S_AA", "S_BB", "S_LA", "S_LB", "S_AB")
+
+# TRUE when every class carries a covariance (max_dist = "auto"), FALSE when
+# none does (Euclidean MAX_DIST rule). A table with covariances for some
+# classes only is an error: the two rules cannot be mixed in one call.
+#' @keywords internal
+.is_gaussian_centroids <- function(centroids) {
+  if (!all(.soil_cov_cols %in% names(centroids))) return(FALSE)
+  ok <- is.finite(as.matrix(centroids[, .soil_cov_cols]))
+  if (all(ok)) return(TRUE)
+  if (any(ok))
+    stop("centroids: the covariance columns (", paste(.soil_cov_cols, collapse = ", "),
+         ") are filled for some classes only. Build all classes with ",
+         "max_dist = \"auto\", or drop these columns to use MAX_DIST.")
+  FALSE
+}
+
+#' @keywords internal
+.soil_cov_matrix <- function(row) {
+  matrix(c(row$S_LL, row$S_LA, row$S_LB,
+           row$S_LA, row$S_AA, row$S_AB,
+           row$S_LB, row$S_AB, row$S_BB), 3, 3)
+}
+
+# One Gaussian (mean, covariance) for a class from its LAB picks, fitted twice:
+# picks beyond the 97.5% chi-square limit (3 df) of the first fit are dropped --
+# in practice pixels of a neighboring class that a pick at a class border
+# took in -- and the rest is fitted again. The refit is skipped when fewer than
+# 10 picks would remain. A variance of 0.25 is added on each LAB axis, about
+# the step of 8-bit RGB rounding in LAB, so a class of near-identical picks
+# still has a finite, invertible covariance.
+#' @keywords internal
+.fit_gaussian_class <- function(lab) {
+  ridge <- diag(0.25, 3)
+  mu <- colMeans(lab)
+  S  <- stats::cov(lab) + ridge
+  keep <- stats::mahalanobis(lab, mu, S) <= stats::qchisq(0.975, df = 3)
+  if (!all(keep) && sum(keep) >= 10L) {
+    mu <- colMeans(lab[keep, , drop = FALSE])
+    S  <- stats::cov(lab[keep, , drop = FALSE]) + ridge
+  } else {
+    keep[] <- TRUE
+  }
+  list(mu = mu, S = S, n_drop = sum(!keep))
+}
+
+# Gaussian class assignment for LAB pixels (centroids built with
+# max_dist = "auto"). Each pixel goes to the class with the highest weighted
+# Gaussian likelihood, i.e. the lowest
+#   Mahalanobis^2 + log det(S) - 2 log(weight).
+# It is left unclassified (0) when its squared Mahalanobis distance to that
+# class exceeds the chi-square quantile (3 df) at the class's `coverage`: the
+# share of the class's own pixels that lie within its edge.
+#' @keywords internal
+.assign_gaussian <- function(lab_pixels, centroids, coverage, class_weight) {
+  N <- nrow(lab_pixels); K <- nrow(centroids)
+  D2    <- matrix(0, N, K)
+  score <- matrix(0, N, K)
+  for (k in seq_len(K)) {
+    S  <- .soil_cov_matrix(centroids[k, ])
+    mu <- c(centroids$L[k], centroids$A[k], centroids$B[k])
+    D2[, k]    <- stats::mahalanobis(lab_pixels, mu, S)
+    score[, k] <- D2[, k] + log(det(S)) - 2 * log(class_weight[k])
+  }
+  best <- max.col(-score, ties.method = "first")
+  far  <- D2[cbind(seq_len(N), best)] > stats::qchisq(coverage[best], df = 3)
+  best[far] <- 0L
+  best
+}
+
+# One value per class from a single value or a vector named by class; classes
+# not named take `default`.
+#' @keywords internal
+.soil_per_class <- function(x, classes, default, arg) {
+  out <- rep(default, length(classes))
+  if (is.null(x)) return(out)
+  if (!is.numeric(x)) stop(arg, " must be numeric")
+  if (is.null(names(x))) {
+    if (length(x) != 1L)
+      stop(arg, " must be a single value or a vector named by class")
+    return(rep(x, length(classes)))
+  }
+  unknown <- setdiff(names(x), classes)
+  if (length(unknown) > 0L)
+    stop(arg, ": unknown class(es) ", paste(unknown, collapse = ", "))
+  out[match(names(x), classes)] <- x
+  out
+}
+
+
 #' @keywords internal
 .default_soil_centroids <- function() {
   # Default centroids calibrated from manual RGB picks on Oulanka 2023
@@ -124,16 +219,31 @@
 #' \code{\link{classify_soil_rgb}}. Also prints diagnostic summaries including
 #' intra-class spread, per-class coverage, and inter-class distance warnings.
 #'
+#' With \code{max_dist = "auto"} (the default) each class is described by a
+#' Gaussian in LAB: its mean and its covariance, estimated from the picks.
+#' The fit is done twice; picks beyond the 97.5\% chi-square limit of the first
+#' fit (typically pixels of a neighboring class caught at a class border) are
+#' dropped before the second. How far each class reaches is then set in
+#' \code{\link{classify_soil_rgb}} by \code{coverage}. This needs at least 10
+#' picks per class.
+#'
 #' @param picks A named list of RGB pick matrices. Each element corresponds to
 #'   one class and must be a numeric matrix with 3 columns (R, G, B), values
 #'   0-255, with one row per pick. Names become class names in the output.
 #'   See \code{\link{classify_soil_rgb}}'s \strong{Building your own
 #'   centroids (picks)} section for a worked example of constructing these
 #'   matrices from an image (e.g. by cropping representative patches and
-#'   calling \code{terra::values()}).
-#' @param max_dist A named numeric vector of per-class LAB distance thresholds,
-#'   matched by name to \code{picks}. Pixels further than this from a class
-#'   centroid cannot be assigned to that class.
+#'   calling \code{terra::values()}). The data.frame that
+#'   \code{\link{pick_class_pixels}} returns is accepted as well: its
+#'   \code{R}, \code{G} and \code{B} columns are split by \code{class}.
+#'   Subset it to one \code{scope} first, so that soil and root classes get
+#'   centroids of their own.
+#' @param max_dist \code{"auto"} (default), or a named numeric vector of
+#'   per-class LAB distance thresholds matched by name to \code{picks}.
+#'   \code{"auto"} fits one Gaussian per class (see Details) and leaves
+#'   \code{MAX_DIST} as \code{NA}. A numeric vector uses the Euclidean rule:
+#'   pixels further than \code{MAX_DIST} from a class centroid cannot be
+#'   assigned to that class.
 #' @param prior Optional \code{data.frame} of existing centroids (same format
 #'   as the output of this function, or the \code{centroids} element returned
 #'   by \code{\link{classify_soil_rgb}}, which holds the default table when no
@@ -141,7 +251,9 @@
 #'   When supplied, the new centroids derived from \code{picks} are blended
 #'   with the prior centroids using \code{alpha}. Only classes present in both
 #'   \code{picks} and \code{prior} are blended; new classes in \code{picks}
-#'   that are absent from \code{prior} are added as-is.
+#'   that are absent from \code{prior} are added as-is. With
+#'   \code{max_dist = "auto"} only the centroid (L, A, B) is blended; the
+#'   covariance comes from the new picks.
 #' @param alpha Numeric in `[0, 1]`. Blend weight for the prior centroids.
 #'   \code{alpha = 0} (default) ignores the prior entirely -- centroids are
 #'   derived purely from the new picks. \code{alpha = 1} returns the prior
@@ -152,11 +264,17 @@
 #'   matrix. Default \code{TRUE}.
 #'
 #' @return A \code{data.frame} with columns \code{class}, \code{L}, \code{A},
-#'   \code{B}, \code{MAX_DIST}.
+#'   \code{B}, \code{MAX_DIST}. With \code{max_dist = "auto"},
+#'   \code{MAX_DIST} is \code{NA} and six more columns hold each class's LAB
+#'   covariance: \code{S_LL}, \code{S_AA}, \code{S_BB} (variances) and
+#'   \code{S_LA}, \code{S_LB}, \code{S_AB} (covariances).
 #'
 #' @examples
 #' \dontrun{
-#' # Clean break -- new picks only
+#' # Automatic: one Gaussian per class (at least 10 picks per class)
+#' cents <- build_soil_centroids(new_picks)
+#'
+#' # Clean break -- new picks only, fixed Euclidean limits
 #' cents <- build_soil_centroids(new_picks, max_dist)
 #'
 #' # Blend: 30% old calibration, 70% new picks
@@ -174,16 +292,21 @@
 #' }
 #'
 #' @export
-build_soil_centroids <- function(picks, max_dist, prior = NULL, alpha = 0,
+build_soil_centroids <- function(picks, max_dist = "auto", prior = NULL, alpha = 0,
                                  verbose = TRUE) {
   
+  if (is.data.frame(picks) && all(c("class", "R", "G", "B") %in% names(picks)))
+    picks <- lapply(split(picks[, c("R", "G", "B")], picks$class), as.matrix)
   if (!is.list(picks) || is.null(names(picks)))
     stop("picks must be a named list of RGB matrices")
-  if (!is.numeric(max_dist) || is.null(names(max_dist)))
-    stop("max_dist must be a named numeric vector")
-  if (!all(names(picks) %in% names(max_dist)))
-    stop("max_dist must have an entry for every class in picks: ",
-         paste(setdiff(names(picks), names(max_dist)), collapse = ", "))
+  auto <- identical(max_dist, "auto")
+  if (!auto) {
+    if (!is.numeric(max_dist) || is.null(names(max_dist)))
+      stop("max_dist must be \"auto\" or a named numeric vector")
+    if (!all(names(picks) %in% names(max_dist)))
+      stop("max_dist must have an entry for every class in picks: ",
+           paste(setdiff(names(picks), names(max_dist)), collapse = ", "))
+  }
   if (!is.null(prior)) {
     if (!is.data.frame(prior) || !all(c("class","L","A","B") %in% names(prior)))
       stop("prior must be a data.frame with columns class, L, A, B")
@@ -196,23 +319,26 @@ build_soil_centroids <- function(picks, max_dist, prior = NULL, alpha = 0,
     mat <- picks[[cls]]
     if (!is.matrix(mat) || ncol(mat) != 3)
       stop("picks[['", cls, "']] must be a matrix with 3 columns (R, G, B)")
+    if (auto && nrow(mat) < 10)
+      stop("max_dist = \"auto\" needs at least 10 picks per class; '", cls,
+           "' has ", nrow(mat), ". Add picks or give max_dist as numbers.")
     
     lab  <- .rgb_to_lab(mat)
-    lm   <- colMeans(lab)
-    lsd  <- if (nrow(lab) > 1) apply(lab, 2, stats::sd) else c(0, 0, 0)
+    fit  <- if (auto) .fit_gaussian_class(lab) else NULL
+    lm   <- if (auto) fit$mu else colMeans(lab)
+    lsd  <- if (auto) sqrt(diag(fit$S)) else
+      if (nrow(lab) > 1) apply(lab, 2, stats::sd) else c(0, 0, 0)
     to_c <- sqrt(rowSums(sweep(lab, 2, lm)^2))
     
+    # all pairwise LAB distances; stats::dist() computes them in C
     if (nrow(lab) > 1) {
-      pairs      <- utils::combn(nrow(lab), 2)
-      pair_dists <- apply(pairs, 2, function(ij)
-        sqrt(sum((lab[ij[1], ] - lab[ij[2], ])^2)))
+      pair_dists  <- stats::dist(lab)
       spread_mean <- mean(pair_dists)
       spread_max  <- max(pair_dists)
     } else {
       spread_mean <- spread_max <- 0
     }
     
-    md <- max_dist[cls]
     if (verbose) {
       cat(sprintf("\n%-16s  n=%d\n", cls, nrow(mat)))
       cat(sprintf("  LAB centroid : L=%.1f  A=%.1f  B=%.1f  hex=%s\n",
@@ -223,10 +349,16 @@ build_soil_centroids <- function(picks, max_dist, prior = NULL, alpha = 0,
                   spread_mean, spread_max))
       cat(sprintf("  Dist to ctr  : mean=%.1f  max=%.1f  p90=%.1f\n",
                   mean(to_c), max(to_c), stats::quantile(to_c, 0.9)))
-      cat(sprintf("  MAX_DIST     : %g  (covers %.0f%% of picks)\n",
-                  md, 100 * mean(to_c <= md)))
+      if (auto) {
+        cat(sprintf("  Gaussian fit : %d of %d picks dropped as outliers before the refit\n",
+                    fit$n_drop, nrow(mat)))
+      } else {
+        md <- max_dist[cls]
+        cat(sprintf("  MAX_DIST     : %g  (covers %.0f%% of picks)\n",
+                    md, 100 * mean(to_c <= md)))
+      }
     }
-    list(centroid = lm)
+    list(centroid = lm, cov = if (auto) fit$S else NULL)
   })
   
   lms <- do.call(rbind, lapply(results, `[[`, "centroid"))
@@ -269,9 +401,18 @@ build_soil_centroids <- function(picks, max_dist, prior = NULL, alpha = 0,
     L        = round(lms[, 1], 1),
     A        = round(lms[, 2], 1),
     B        = round(lms[, 3], 1),
-    MAX_DIST = unname(max_dist[names(picks)]),
+    MAX_DIST = if (auto) NA_real_ else unname(max_dist[names(picks)]),
     stringsAsFactors = FALSE
   )
+  if (auto) {
+    S <- lapply(results, `[[`, "cov")
+    out$S_LL <- round(vapply(S, function(m) m[1, 1], numeric(1)), 3)
+    out$S_AA <- round(vapply(S, function(m) m[2, 2], numeric(1)), 3)
+    out$S_BB <- round(vapply(S, function(m) m[3, 3], numeric(1)), 3)
+    out$S_LA <- round(vapply(S, function(m) m[1, 2], numeric(1)), 3)
+    out$S_LB <- round(vapply(S, function(m) m[1, 3], numeric(1)), 3)
+    out$S_AB <- round(vapply(S, function(m) m[2, 3], numeric(1)), 3)
+  }
   rownames(out) <- NULL
   out
 }
@@ -284,9 +425,21 @@ build_soil_centroids <- function(picks, max_dist, prior = NULL, alpha = 0,
 #' Classify soil material classes from a minirhizotron RGB raster
 #'
 #' Assigns each pixel of an RGB \code{SpatRaster} to a class
-#' (e.g. dark soil, red soil, root, silver tape, coarse debris) by nearest-
-#' centroid assignment in CIE LAB color space. Pixels beyond the per-class
-#' distance threshold are labeled "unclassified". 
+#' (e.g. dark soil, red soil, root, silver tape, coarse debris) in CIE LAB
+#' color space, by one of two rules chosen by the centroid table:
+#' \describe{
+#'   \item{Gaussian (centroids from \code{build_soil_centroids()} with
+#'     \code{max_dist = "auto"})}{Each class is a Gaussian with its own mean
+#'     and covariance. A pixel goes to the class with the highest likelihood
+#'     (times \code{class_weight}) and is labeled "unclassified" when it lies
+#'     outside that class's edge, set by \code{coverage}.}
+#'   \item{Euclidean (centroids with numeric \code{MAX_DIST})}{A pixel goes to
+#'     the nearest centroid and is labeled "unclassified" when that distance
+#'     exceeds the class's \code{MAX_DIST}.}
+#' }
+#' Each distinct RGB color is converted and assigned once, then mapped back
+#' to every pixel of that color, when the pixel values are whole numbers in
+#' 0-255.
 #'
 #' @param img An RGB image with at least 3 layers/channels interpreted as
 #'   R, G, B (in that order). Values may be 0-255 or 0-1 (auto-detected).
@@ -310,6 +463,17 @@ build_soil_centroids <- function(picks, max_dist, prior = NULL, alpha = 0,
 #'   needed.
 #' @param verbose Logical. Print progress messages and summary table. Default
 #'   \code{TRUE}.
+#' @param coverage Gaussian rule only. The share of a class's own pixels that
+#'   lie within its edge, in (0, 1); pixels beyond the edge of the class they
+#'   fit best are labeled "unclassified". Default \code{0.999}. Lower values
+#'   (e.g. \code{0.99}) give tighter edges and more unclassified pixels;
+#'   higher values (e.g. \code{0.9999}) looser edges. One value for all
+#'   classes, or a vector named by class (classes not named use 0.999).
+#' @param class_weight Gaussian rule only. Optional positive weights, named by
+#'   class, that move the boundary between overlapping classes: a class with
+#'   a larger weight takes more of the pixels where the two overlap. Classes
+#'   not named have weight 1; \code{NULL} (default) weighs all classes
+#'   equally.
 #'
 #' @return A named list with elements:
 #' \describe{
@@ -346,7 +510,13 @@ build_soil_centroids <- function(picks, max_dist, prior = NULL, alpha = 0,
 #'     MAX_DIST}; otherwise the pixel is labeled \code{"unclassified"}.
 #'     Larger values classify more pixels but risk merging visually distinct
 #'     materials; smaller values leave more pixels unclassified. Typical
-#'     values are roughly 10-30.}
+#'     values are roughly 10-30. \code{NA} in a table built with
+#'     \code{max_dist = "auto"}.}
+#'   \item{\code{S_LL}, \code{S_AA}, \code{S_BB}, \code{S_LA},
+#'     \code{S_LB}, \code{S_AB}}{Numeric, optional. Each class's LAB
+#'     covariance, written by \code{build_soil_centroids(max_dist = "auto")}.
+#'     When present for every class, the Gaussian rule is used and
+#'     \code{MAX_DIST} is ignored.}
 #' }
 #' Pixel RGB values are converted to LAB internally before distances are
 #' computed, so \code{L}/\code{A}/\code{B} are never raw RGB numbers.
@@ -360,10 +530,14 @@ build_soil_centroids <- function(picks, max_dist, prior = NULL, alpha = 0,
 #' element per material class. Each element is a numeric matrix with exactly
 #' 3 columns (R, G, B in 0-255), where every row is one color sample
 #' believed to belong to that class. Classes may have different numbers of
-#' rows. The function converts each matrix to LAB, averages it to a single
-#' centroid, and returns a \code{data.frame} in the same format as the
-#' default centroid table -- ready to pass straight back into
-#' \code{classify_soil_rgb(centroids = ...)}.
+#' rows. The function converts each matrix to LAB and returns a
+#' \code{data.frame} ready to pass straight back into
+#' \code{classify_soil_rgb(centroids = ...)}. With the default
+#' \code{max_dist = "auto"} (at least 10 picks per class) each class gets a
+#' mean and a covariance, and \code{coverage} sets how far it reaches. With
+#' a numeric \code{max_dist} each class is averaged to a single centroid with
+#' that Euclidean limit, as in the default table; the hand-entered example
+#' below, with only a few picks per class, uses this form.
 #'
 #' The simplest approach is to read representative RGB values off your scan
 #' (e.g. using an image viewer's color picker) and enter them directly:
@@ -430,7 +604,9 @@ classify_soil_rgb <- function(img,
                               centroids       = .default_soil_centroids(),
                               downsample_fact = NULL,
                               compute_metrics = TRUE,
-                              verbose         = TRUE) {
+                              verbose         = TRUE,
+                              coverage        = 0.999,
+                              class_weight    = NULL) {
   
   msg <- function(...) if (verbose) message(...)
 
@@ -445,6 +621,23 @@ classify_soil_rgb <- function(img,
   required_cols <- c("class", "L", "A", "B", "MAX_DIST")
   if (!all(required_cols %in% names(centroids)))
     stop("centroids must have columns: ", paste(required_cols, collapse = ", "))
+  gaussian <- .is_gaussian_centroids(centroids)
+  if (gaussian) {
+    cover  <- .soil_per_class(coverage, centroids$class, 0.999, "coverage")
+    weight <- .soil_per_class(class_weight, centroids$class, 1, "class_weight")
+    if (any(!is.finite(cover) | cover <= 0 | cover >= 1))
+      stop("coverage must lie between 0 and 1 (exclusive)")
+    if (any(!is.finite(weight) | weight <= 0))
+      stop("class_weight must be positive")
+  } else {
+    if (any(!is.finite(centroids$MAX_DIST)))
+      stop("centroids: MAX_DIST is missing for some classes and there are no ",
+           "covariance columns. Give MAX_DIST, or build the table with ",
+           "build_soil_centroids(max_dist = \"auto\").")
+    if (!missing(coverage) || !is.null(class_weight))
+      warning("coverage and class_weight apply to centroids built with ",
+              "max_dist = \"auto\"; this table uses MAX_DIST, so they are ignored.")
+  }
 
   # --- Prepare raster --------------------------------------------------------
   img_work <- img[[1:3]]
@@ -476,14 +669,33 @@ classify_soil_rgb <- function(img,
   pixels_rgb <- matrix(pixels_rgb, ncol = 3)  # guard against dimension drop
   
   # --- Convert to LAB --------------------------------------------------------
+  # An 8-bit image holds far fewer distinct colors than pixels. With whole
+  # 0-255 values each distinct color is converted and assigned once, and
+  # `at` maps every pixel to its color; the labels are the same as converting
+  # every pixel.
   msg("Converting RGB -> LAB...")
-  pixels_lab    <- .rgb_to_lab(pixels_rgb)
   centroids_lab <- as.matrix(centroids[, c("L", "A", "B")])
+  at <- NULL
+  if (all(pixels_rgb == round(pixels_rgb)) &&
+      min(pixels_rgb) >= 0 && max(pixels_rgb) <= 255) {
+    key   <- pixels_rgb[, 1] * 65536 + pixels_rgb[, 2] * 256 + pixels_rgb[, 3]
+    u     <- unique(key)
+    at    <- match(key, u)
+    lab_u <- .rgb_to_lab(cbind(u %/% 65536, (u %/% 256) %% 256, u %% 256))
+    msg(sprintf("  %d distinct colors", length(u)))
+  } else {
+    lab_u <- .rgb_to_lab(pixels_rgb)
+  }
   
   # --- Assign pixels to classes ----------------------------------------------
-  msg("Assigning pixels to classes...")
-  labels_valid <- .assign_nearest_centroid(pixels_lab, centroids_lab,
-                                           centroids$MAX_DIST)
+  msg(if (gaussian) "Assigning pixels to classes (Gaussian)..." else
+        "Assigning pixels to classes (nearest centroid, MAX_DIST)...")
+  labels_u <- if (gaussian) {
+    .assign_gaussian(lab_u, centroids, cover, weight)
+  } else {
+    .assign_nearest_centroid(lab_u, centroids_lab, centroids$MAX_DIST)
+  }
+  labels_valid <- if (is.null(at)) labels_u else labels_u[at]
   n_unc <- sum(labels_valid == 0L)
   msg(sprintf("  Unclassified: %d (%.2f%%)",
               n_unc, 100 * n_unc / length(labels_valid)))
@@ -530,6 +742,7 @@ classify_soil_rgb <- function(img,
   metrics <- NULL
   if (compute_metrics) {
     msg("Computing metrics...")
+    pixels_lab <- if (is.null(at)) lab_u else lab_u[at, , drop = FALSE]
     all_ids   <- c(seq_len(nrow(centroids)), 0L)
     all_names <- c(centroids$class, "unclassified")
     n_total   <- length(labels_valid)
@@ -595,6 +808,35 @@ classify_soil_rgb <- function(img,
 }
 
 
+# Class id -> hex color for plot_soil_classification(). Names are the class
+# ids as character, plus "0" for unclassified.
+# "contrast" and "vibrant": a class named in the palette keeps that color;
+# every other class takes the next color of a qualitative hcl palette
+# ("Dark 3" for contrast, "Dynamic" for vibrant), so classes with any names
+# stay distinguishable. "centroid": each class in its own LAB centroid color.
+.soil_palette <- function(centroids, color_mode, class_colors, vibrant_colors) {
+  fill <- function(named, hcl_pal) {
+    cols <- unname(named[centroids$class])
+    miss <- is.na(cols)
+    if (any(miss))
+      cols[miss] <- grDevices::hcl.colors(sum(miss), hcl_pal)
+    cols
+  }
+  ids <- as.character(seq_len(nrow(centroids)))
+  switch(
+    color_mode,
+    centroid = {
+      cols <- mapply(.lab_to_rgb_hex, centroids$L, centroids$A, centroids$B)
+      c(stats::setNames(unname(cols), ids), "0" = unname(class_colors["unclassified"]))
+    },
+    vibrant = c(stats::setNames(fill(vibrant_colors, "Dynamic"), ids),
+                "0" = unname(vibrant_colors["unclassified"])),
+    c(stats::setNames(fill(class_colors, "Dark 3"), ids),           # "contrast"
+      "0" = unname(class_colors["unclassified"]))
+  )
+}
+
+
 # =============================================================================
 # plot_soil_classification()
 # =============================================================================
@@ -617,11 +859,14 @@ classify_soil_rgb <- function(img,
 #'       color -- useful for sanity-checking centroid values.}
 #'   }
 #' @param class_colors Named character vector of hex colors for
-#'   \code{"contrast"} mode. Names must match class names in
-#'   \code{result$centroids}. Defaults to a built-in palette.
+#'   \code{"contrast"} mode, matched to the class names in
+#'   \code{result$centroids}. Defaults to a built-in palette. Classes not
+#'   named in it are colored from the qualitative \code{hcl.colors()} palette
+#'   \code{"Dark 3"}.
 #' @param vibrant_colors Named character vector of hex colors for
-#'   \code{"vibrant"} mode. Same naming requirement. Defaults to a built-in
-#'   palette.
+#'   \code{"vibrant"} mode, matched to class names as \code{class_colors}.
+#'   Defaults to a built-in palette. Classes not named in it are colored from
+#'   the \code{hcl.colors()} palette \code{"Dynamic"}.
 #' @param save_png File path for PNG output, or \code{NULL} (default) to plot
 #'   to the active graphics device.
 #' @param width,height PNG dimensions in pixels. Only used if
@@ -670,26 +915,7 @@ plot_soil_classification <- function(result,
   if (is.null(vibrant_colors))  vibrant_colors <- default_vibrant
   
   # Build id -> hex lookup
-  pal <- switch(
-    color_mode,
-    centroid = {
-      cols <- mapply(.lab_to_rgb_hex, centroids$L, centroids$A, centroids$B)
-      c(stats::setNames(unname(cols), as.character(seq_len(nrow(centroids)))),
-        "0" = unname(class_colors["unclassified"]))
-    },
-    vibrant = {
-      cols <- sapply(centroids$class, function(n)
-        if (n %in% names(vibrant_colors)) vibrant_colors[[n]] else "#CCCCCC")
-      c(stats::setNames(unname(cols), as.character(seq_len(nrow(centroids)))),
-        "0" = unname(vibrant_colors["unclassified"]))
-    },
-    {  # "contrast" (default)
-      cols <- sapply(centroids$class, function(n)
-        if (n %in% names(class_colors)) class_colors[[n]] else "#CCCCCC")
-      c(stats::setNames(unname(cols), as.character(seq_len(nrow(centroids)))),
-        "0" = unname(class_colors["unclassified"]))
-    }
-  )
+  pal <- .soil_palette(centroids, color_mode, class_colors, vibrant_colors)
   
   # Dendrogram for legend ordering + panel 3
   hc         <- stats::hclust(stats::dist(as.matrix(inter_dist)), method = "average")
@@ -706,7 +932,7 @@ plot_soil_classification <- function(result,
     metrics$mean_dist_to_centroid[match(leg_names, metrics$class)]
   else
     rep(NA_real_, length(leg_names))
-  leg_labels <- sprintf("%-14s %5.1f%%  d=%.1f",
+  leg_labels <- sprintf("%s  %.1f%%  d=%.1f",
                         leg_names,
                         ifelse(is.na(leg_pct),  0, leg_pct),
                         ifelse(is.na(leg_dist), 0, leg_dist))
@@ -723,7 +949,19 @@ plot_soil_classification <- function(result,
   op <- graphics::par(no.readonly = TRUE)
   on.exit(graphics::par(op), add = TRUE)
   
-  graphics::layout(matrix(1:3, nrow = 1), widths = c(3, 1.5, 1.8))
+  # The map panel is as wide as the map drawn at the device's height (up to
+  # half the device), so a tall map leaves no gap before the legend. The
+  # legend and the tree share the rest. The 1 inch is the map panel's top and bottom margin,
+  # the 0.5 inch its side margins.
+  din   <- graphics::par("din")
+  map_w <- min(0.5 * din[1],
+               (din[2] - 1) * terra::ncol(class_map) / terra::nrow(class_map) + 0.5)
+  rest  <- din[1] - map_w
+  graphics::layout(matrix(1:3, nrow = 1),
+                   widths = c(map_w, 0.5 * rest, 0.5 * rest))
+  # layout() shrinks text to 0.66 with three columns; the sizes below are
+  # meant at full size.
+  graphics::par(cex = 1)
   
   # Panel 1: class map
   graphics::par(mar = c(2, 2, 3, 0.5))
@@ -739,19 +977,20 @@ plot_soil_classification <- function(result,
               mar    = c(2, 2, 3, 0.5))  # terra::plot mar arg prevents par reset
   
   # Panel 2: legend on white
-  graphics::par(mar = c(2, 2, 3, 0.5))
+  graphics::par(mar = c(2, 0, 3, 0))
   graphics::plot.new()
-  graphics::legend("center",
+  graphics::legend("left",
                    legend = leg_labels,
                    fill   = leg_fills,
                    border = "gray70",
                    bty    = "n",
-                   cex    = 0.80,
-                   title  = expression(bold("Class          %area  mean d")),
-                   title.adj = 0)
+                   cex    = 0.85,
+                   title  = expression(bold("Class  %area  mean d")),
+                   title.adj = 0,
+                   xpd    = NA)   # may run into the gap before the tree
   
   # Panel 3: centroid distance dendrogram
-  graphics::par(mar = c(4, 0.5, 3, 7),
+  graphics::par(mar = c(4, 0.5, 3, 6),
                 mgp = c(0.5, 0.2, 0))   # pull x-axis title upward)
   dend <- stats::as.dendrogram(hc)
   graphics::plot(dend,
@@ -760,20 +999,25 @@ plot_soil_classification <- function(result,
                  leaflab  = "none",
                  main     = "",
                  yaxt     = "n",
-                 xlab     = "Euclidean distance (LAB units)",
-                 cex.axis = 0.8,
-                 cex.lab  = 0.8)
+                 xlab     = "",
+                 cex.axis = 0.9)
   
-  graphics::title("Centroid distances (LAB)",
-                  line = 0.5,   # smaller = closer to plot
-                  cex.main = 1.1)
+  # Title and axis title are centered on the whole panel, not on the plot
+  # region: the class names take the right margin, so the plot region is
+  # narrower than either text and centering on it pushes them past the
+  # panel's left edge.
+  mid <- graphics::grconvertX(0.5, from = "nfc", to = "user")
+  graphics::mtext("Centroid distances\n(LAB)", side = 3, line = 0.3, at = mid,
+                  font = 2, cex = 1.2, padj = 0, xpd = NA)
+  graphics::mtext("distance (LAB units)", side = 1, line = 2.5, at = mid,
+                  cex = 0.9, xpd = NA)
   graphics::axis(1, lwd = 2.5, lwd.ticks = 1.5, cex.axis = 0.85, col = "black", pos = 0.7)
   for (i in seq_along(labels(dend))) {
     cname <- labels(dend)[i]
     cid   <- as.character(which(centroids$class == cname))
     graphics::axis(4, at = i, labels = cname,
                    col.axis = pal[cid], las = 1,
-                   tick = FALSE, cex.axis = 0.82, font = 2,
+                   tick = FALSE, cex.axis = 1, font = 2,
                    xpd = TRUE)
   }
   
