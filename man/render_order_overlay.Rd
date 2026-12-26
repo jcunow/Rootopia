@@ -15,7 +15,8 @@ render_order_overlay(
   continuous = NA,
   value_label = NULL,
   n_bins = 64L,
-  tip_order = NULL
+  tip_order = NULL,
+  shrink = c("max", "sample")
 )
 }
 \arguments{
@@ -50,6 +51,15 @@ distinct values, discrete otherwise. \code{TRUE} or \code{FALSE} forces it.}
 \item{n_bins}{Number of color steps in the continuous ramp.}
 
 \item{tip_order}{Deprecated name for \code{values}.}
+
+\item{shrink}{How the layers are reduced when the traced frame is larger
+than \code{max_side}. \code{"max"} (default) aggregates blocks of
+\code{ceiling(long side / max_side)} pixels by their maximum before
+drawing, so a display pixel shows a root, or a segment value, whenever any
+of its source pixels does; 1-px skeleton lines and thin roots stay
+visible, and where two values share a block the higher one is shown.
+\code{"sample"} leaves the reduction to \code{graphics::image()} and the
+graphics device, so whether 1-px lines survive depends on the device.}
 }
 \value{
 Invisibly, \code{file}.

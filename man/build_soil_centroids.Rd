@@ -4,7 +4,13 @@
 \alias{build_soil_centroids}
 \title{Build soil class centroids from manual RGB color picks}
 \usage{
-build_soil_centroids(picks, max_dist, prior = NULL, alpha = 0, verbose = TRUE)
+build_soil_centroids(
+  picks,
+  max_dist = "auto",
+  prior = NULL,
+  alpha = 0,
+  verbose = TRUE
+)
 }
 \arguments{
 \item{picks}{A named list of RGB pick matrices. Each element corresponds to
@@ -13,11 +19,18 @@ one class and must be a numeric matrix with 3 columns (R, G, B), values
 See \code{\link{classify_soil_rgb}}'s \strong{Building your own
 centroids (picks)} section for a worked example of constructing these
 matrices from an image (e.g. by cropping representative patches and
-calling \code{terra::values()}).}
+calling \code{terra::values()}). The data.frame that
+\code{\link{pick_class_pixels}} returns is accepted as well: its
+\code{R}, \code{G} and \code{B} columns are split by \code{class}.
+Subset it to one \code{scope} first, so that soil and root classes get
+centroids of their own.}
 
-\item{max_dist}{A named numeric vector of per-class LAB distance thresholds,
-matched by name to \code{picks}. Pixels further than this from a class
-centroid cannot be assigned to that class.}
+\item{max_dist}{\code{"auto"} (default), or a named numeric vector of
+per-class LAB distance thresholds matched by name to \code{picks}.
+\code{"auto"} fits one Gaussian per class (see Details) and leaves
+\code{MAX_DIST} as \code{NA}. A numeric vector uses the Euclidean rule:
+pixels further than \code{MAX_DIST} from a class centroid cannot be
+assigned to that class.}
 
 \item{prior}{Optional \code{data.frame} of existing centroids (same format
 as the output of this function, or the \code{centroids} element returned
@@ -26,7 +39,9 @@ by \code{\link{classify_soil_rgb}}, which holds the default table when no
 When supplied, the new centroids derived from \code{picks} are blended
 with the prior centroids using \code{alpha}. Only classes present in both
 \code{picks} and \code{prior} are blended; new classes in \code{picks}
-that are absent from \code{prior} are added as-is.}
+that are absent from \code{prior} are added as-is. With
+\code{max_dist = "auto"} only the centroid (L, A, B) is blended; the
+covariance comes from the new picks.}
 
 \item{alpha}{Numeric in \verb{[0, 1]}. Blend weight for the prior centroids.
 \code{alpha = 0} (default) ignores the prior entirely -- centroids are
@@ -40,7 +55,10 @@ matrix. Default \code{TRUE}.}
 }
 \value{
 A \code{data.frame} with columns \code{class}, \code{L}, \code{A},
-\code{B}, \code{MAX_DIST}.
+\code{B}, \code{MAX_DIST}. With \code{max_dist = "auto"},
+\code{MAX_DIST} is \code{NA} and six more columns hold each class's LAB
+covariance: \code{S_LL}, \code{S_AA}, \code{S_BB} (variances) and
+\code{S_LA}, \code{S_LB}, \code{S_AB} (covariances).
 }
 \description{
 Converts raw RGB pixel picks (collected e.g. in QGIS, FIJI, or ImageJ) to
@@ -48,9 +66,21 @@ CIE LAB centroids and returns a centroid table ready to pass to
 \code{\link{classify_soil_rgb}}. Also prints diagnostic summaries including
 intra-class spread, per-class coverage, and inter-class distance warnings.
 }
+\details{
+With \code{max_dist = "auto"} (the default) each class is described by a
+Gaussian in LAB: its mean and its covariance, estimated from the picks.
+The fit is done twice; picks beyond the 97.5\\% chi-square limit of the first
+fit (typically pixels of a neighboring class caught at a class border) are
+dropped before the second. How far each class reaches is then set in
+\code{\link{classify_soil_rgb}} by \code{coverage}. This needs at least 10
+picks per class.
+}
 \examples{
 \dontrun{
-# Clean break -- new picks only
+# Automatic: one Gaussian per class (at least 10 picks per class)
+cents <- build_soil_centroids(new_picks)
+
+# Clean break -- new picks only, fixed Euclidean limits
 cents <- build_soil_centroids(new_picks, max_dist)
 
 # Blend: 30\% old calibration, 70\% new picks

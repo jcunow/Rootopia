@@ -6,8 +6,8 @@
 \usage{
 image_threshold(
   img,
-  threshold = 0.4,
-  method = "global",
+  threshold = NULL,
+  method = "otsu",
   adaptive_k = 1.15,
   window_size = 51,
   select_layer = 2,
@@ -20,12 +20,14 @@ image_threshold(
 \arguments{
 \item{img}{SpatRaster object.}
 
-\item{threshold}{Fraction of the global maximum, between 0 and 1, used by
-\code{method = "global"} and by \code{deblur = TRUE}. Not used by
-\code{method = "adaptive"}, which takes \code{adaptive_k} instead.}
+\item{threshold}{NULL or a fraction of the global maximum, between 0 and 1,
+used by \code{method = "global"} and by \code{deblur = TRUE}; NULL means
+0.4 there. Not used by \code{method = "adaptive"}, which takes
+\code{adaptive_k} instead, nor by \code{method = "otsu"}. A threshold
+given while \code{method} is left out selects \code{method = "global"}.}
 
-\item{method}{\code{"global"} or \code{"adaptive"}. Ignored when
-\code{deblur = TRUE}.}
+\item{method}{\code{"otsu"} (the default), \code{"global"} or
+\code{"adaptive"}. Ignored when \code{deblur = TRUE}.}
 
 \item{adaptive_k}{Multiple of the local mean a pixel must reach to count as
 foreground, for \code{method = "adaptive"} only. Must be above 1 for the
@@ -42,8 +44,9 @@ one result goes into every layer.}
 
 \item{mask_layer}{Integer or NULL. A layer that keeps its own result
 instead of receiving \code{select_layer}'s: it is thresholded on its own
-pixel values and against its own level (its own maximum, or its own local
-mean for \code{method = "adaptive"}). It excludes no pixels. The default
+pixel values and against its own level (its own maximum, its own Otsu cut
+for \code{method = "otsu"}, or its own local mean for
+\code{method = "adaptive"}). It excludes no pixels. The default
 1 suits RootDetector output, where layer 1 marks foreign objects such as
 tape and layer 2 the roots, so the tape stays in its own layer after
 thresholding. NULL treats every layer alike.}
@@ -67,9 +70,12 @@ maximum and \code{adaptive_k} a factor on the local mean; with
 SpatRaster object.
 }
 \description{
-Turns a grayscale image into a binary one, either against a single
-image-wide level (\code{method = "global"}) or against the local
-brightness around each pixel (\code{method = "adaptive"}). A separate
+Turns a grayscale image into a binary one, either against a level read
+from the image's own histogram (\code{method = "otsu"}, the default),
+against a single image-wide fraction of the maximum
+(\code{method = "global"}) or against the local brightness around each
+pixel (\code{method = "adaptive"}). Giving \code{threshold} without
+\code{method} selects the global method. A separate
 \code{deblur = TRUE} mode instead separates two layers of a segmented
 image.
 }
@@ -79,6 +85,21 @@ A pixel is foreground when it is at least \code{threshold} times the
 brightest value in the image. One level for the whole image, so it only
 works when the illumination is even: a flatbed scan with a bright center
 and dark corners has no single level that is right everywhere.
+}
+
+\section{Otsu thresholding}{
+
+The level is chosen from the image itself: the pixel values are binned into
+a 256-bin histogram, and the cut is the bin edge that maximizes the
+between-class variance \eqn{w_0 w_1 (m_0 - m_1)^2}, where \eqn{w} are the
+pixel counts and \eqn{m} the mean values on either side (Otsu 1979).
+\code{threshold} is not used. The method assumes two populations of pixel
+values, root and background, and like the global method it applies one
+level to the whole image. It suits a flatbed scan, where the tray is one
+even population, and it follows a scan-to-scan shift in brightness without
+retuning. On soil images, where the background is itself several
+populations, the cut falls between soil types as readily as between root
+and soil.
 }
 
 \section{Adaptive thresholding}{
@@ -115,19 +136,17 @@ costs little, because the local mean is computed as two 1-D passes and so
 scales with the window side rather than its square.
 }
 
-\section{What neither method can do}{
+\section{What no method can do}{
 
-Both methods mark pixels that are \emph{brighter} than a reference, so they
-separate bright features on a darker background and nothing else. Where root
-and soil are about equally bright, the useful range for \code{adaptive_k}
-closes: the margin the background noise demands is larger than the
-root-to-background contrast allows, and no setting works. The bundled
-minirhizotron scan is such an image -- scored against the segmentation
-shipped with it, its roots are not reliably brighter than the surrounding
-soil, and the soil's own texture varies more than root differs from soil.
-That is a property of the image rather than of the implementation, and
-tuning does not rescue it. Scans like it need a trained segmenter such as
-RootDetector, whose binary output the rest of Rootopia reads directly.
+Every method marks pixels on one side of a reference brightness -- brighter,
+or darker with \code{invert = TRUE} -- so it separates features that differ
+in brightness from their background and nothing else. Where root and soil
+are about equally bright, Otsu's histogram has no second population to find,
+and the useful range for \code{adaptive_k} closes: the margin the background noise demands is larger than the
+root-to-background contrast allows, and no setting works. That is a
+property of the image rather than of the implementation, and tuning does not
+rescue it. Such scans need a trained segmenter such as RootDetector, whose
+binary output the rest of Rootopia reads directly.
 }
 
 \section{Deblurring}{
@@ -139,9 +158,16 @@ in-focus structure from an out-of-focus halo in a two-layer segmented image.
 }
 
 \examples{
-img = terra::rast(seg_Oulanka2023_Session03_T067)
+img <- terra::rast(seg_Oulanka2024_Session03_T054)
 image_threshold(img, threshold = 0.3, method = "global")
 image_threshold(img, threshold = 0.4, select_layer = 2, mask_layer = 1, deblur = TRUE)
+
+# Otsu: the cut is read from the histogram, so no threshold is given.
+# Dark roots on a bright tray need invert = TRUE.
+tray <- matrix(stats::rnorm(100 * 100, 220, 8), 100, 100)
+tray[, 48:52] <- stats::rnorm(500, 90, 8)
+bw <- image_threshold(terra::rast(tray), method = "otsu", invert = TRUE,
+                      binary_01 = TRUE)
 
 # Adaptive thresholding, on a small image that meets both conditions above:
 # the background falls from 0.40 to 0.11 across the frame, a 3.6-fold range
@@ -153,4 +179,9 @@ m[, c(20, 50, 90)] <- m[, c(20, 50, 90)] * 2
 bw <- image_threshold(terra::rast(m), method = "adaptive",
                       adaptive_k = 1.15, window_size = 31, binary_01 = TRUE)
 terra::plot(bw)
+}
+\references{
+Otsu, N. (1979). A threshold selection method from gray-level
+histograms. \emph{IEEE Transactions on Systems, Man, and Cybernetics},
+9(1), 62--66. \doi{10.1109/TSMC.1979.4310076}
 }

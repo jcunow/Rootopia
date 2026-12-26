@@ -29,12 +29,13 @@ and \code{period}. Only used when \code{fix_period} is \code{NULL}.}
 \value{
 A named list with the following elements:
 \itemize{
-\item \code{amplitude}: Fitted amplitude
-\item \code{phase}: Fitted phase
+\item \code{amplitude}: Fitted amplitude, always positive
+\item \code{phase}: Fitted phase, in [0, period)
 \item \code{offset}: Fitted offset
 \item \code{period}: Fitted or fixed period
 \item \code{peak_position}: Position of the first peak, in the units of
-\code{x}, computed as \code{(period/4 - phase) mod period}. For slice
+\code{x}, computed as \code{(period/4 - phase) mod period}, so it lies
+in [0, period) and marks a maximum of the fitted curve. For slice
 indices it is the slice at which the fitted curve peaks
 \item \code{R2}: Coefficient of determination
 \item \code{residual_se}: Residual standard error (F-test only)

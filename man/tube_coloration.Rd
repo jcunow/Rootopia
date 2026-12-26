@@ -25,7 +25,9 @@ the HSV transform of the mean color; \code{luminosity} is the
 Calculate Image Coloration Metrics
 }
 \examples{
-data(rgb_Oulanka2023_Session03_T067)
-img <- terra::rast(rgb_Oulanka2023_Session03_T067)
+rgb_file <- system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+                        package = "Rootopia")
+img <- load_flexible_image(rgb_file, output_format = "spatrast",
+                           scale = "to_255")
 colorvector <- tube_coloration(img)
 }

@@ -11,7 +11,8 @@ prune_skeleton(
   min_diameter = 0,
   iter = 1L,
   output = c("skeleton", "mask"),
-  verbose = FALSE
+  verbose = FALSE,
+  min_protrusion_ratio = 0.5
 )
 }
 \arguments{
@@ -30,6 +31,10 @@ prune_skeleton(
 \code{"mask"} returns the pruned binary segmentation.}
 
 \item{verbose}{Print progress.}
+
+\item{min_protrusion_ratio}{Minimum protrusion ratio (length beyond the
+parent's surface over the parent's radius) to keep a terminal segment; 0
+switches the test off. See \code{\link{prune_terminal_segments}}.}
 }
 \value{
 A cleaned image matching the class of \code{skel} (\code{SpatRaster}
@@ -44,7 +49,8 @@ segmentation space (\code{output = "mask"}).
 }
 \details{
 The skeleton is traced into segments and \code{\link{prune_terminal_segments}}
-removes terminal segments below \code{min_length} / \code{min_diameter},
+removes terminal segments below \code{min_length} / \code{min_diameter} /
+\code{min_protrusion_ratio},
 iterated \code{iter} times. For \code{output = "mask"}, each surviving
 skeleton pixel is regrown by its local distance-transform radius (the medial
 axis reconstruction) and intersected with the original \code{mask}, so the

@@ -18,11 +18,17 @@ root_graph_pipeline(
   crossing_straight = -0.5,
   crossing_diam_ratio = 0,
   color_by = c("strahler_order", "order_from_base", "root_max_order_from_tip",
-    "order_from_tip"),
+    "order_from_tip", "topological_order"),
   diam_weight = 0.5,
   prune_min_length = 0,
   prune_min_diameter = 0,
-  prune_iter = 0L
+  prune_iter = 0L,
+  prune_min_protrusion_ratio = 0.5,
+  merge_split_crossings = TRUE,
+  open_cycles = TRUE,
+  rgb = NULL,
+  crowns = NULL,
+  crown_snap_px = 30
 )
 }
 \arguments{
@@ -60,7 +66,7 @@ want one edge per traced skeleton chain.}
 default (\code{0} = resolve on geometry alone).
 When set (0.5 is a reasonable value), a node is treated as a crossing only
 if the two candidate through-roots are within this thickness ratio of each
-other; otherwise it is read as a bilateral branch and left intact. This is
+other, widths compared as \eqn{(w_1 + 1) / (w_2 + 1)} px; otherwise it is read as a bilateral branch and left intact. This is
 a genuine trade-off, not a free win: a thick axis crossed by a thin root and
 a thick axis with two thin laterals are the same shape in outline, so
 raising the threshold fixes the second case and breaks the first. Set it
@@ -69,10 +75,61 @@ crossing.}
 
 \item{color_by}{Which order column the overlay colors by.}
 
-\item{diam_weight}{Diameter-vs-angle weight for the root-continuation choice.}
+\item{diam_weight}{Diameter-vs-angle weight for which arms continue the same
+root, at junctions and at crossings (\code{>= 0}; \code{0} uses angle
+only).}
 
-\item{prune_min_length, prune_min_diameter, prune_iter}{Optional terminal-segment
-pruning (off when \code{prune_iter = 0}); see \code{\link{prune_terminal_segments}}.}
+\item{prune_min_length, prune_min_diameter, prune_iter, prune_min_protrusion_ratio}{Optional terminal-segment pruning (off when \code{prune_iter = 0}); passed
+to \code{\link{prune_terminal_segments}} as \code{min_length},
+\code{min_diameter}, \code{iter} and \code{min_protrusion_ratio}.}
+
+\item{merge_split_crossings}{Before crossings are resolved, join two
+degree-3 junctions linked by a short bridge into one degree-4 node when
+they look like one X crossing that thinning has split. The test needs no
+setting: the bridge must be no longer than a crossing of two roots of the
+measured widths at the measured angle leaves, the two through-roots must
+be straight, cross at 20 degrees or more, and have widths within a ratio of
+0.5 of each other, and no arm may be a short spur. Applies only when
+\code{resolve_overlaps = TRUE}. Default \code{TRUE}.}
+
+\item{open_cycles}{Score \code{order_from_tip}, \code{strahler_order} and
+\code{topological_order} on a copy of the graph in which every loop is
+opened. Touching roots close loops, and tip-peeling orders leave every
+segment on a loop, and Strahler and topological order also the path from
+the base to it, \code{NA}. With \code{TRUE}, the
+thinnest segment of each loop is unhooked at its thinner end, where a
+tapering root has its tip, and ordered as a lateral; a logical column
+\code{cycle_cut} marks those segments. Lengths, diameters and the other
+order columns are unchanged. Default \code{TRUE}; \code{FALSE} leaves
+loop segments unordered (\code{NA}).}
+
+\item{rgb}{Optional color image on the same grid as \code{skel}: a
+\code{SpatRaster}, array or file path with at least three layers, read as
+R, G and B. When given, the edge table gains \code{mean_R}, \code{mean_G}
+and \code{mean_B}, the mean of each layer over the segment's skeleton
+pixels, in the image's own value range. Pixels within the junction radius
+plus 1 px of a junction are left out, because a lateral's skeleton runs
+inside its parent there and takes on the parent's color. The mean is only
+as good as the root's width in pixels: on synthetic roots of radius 2 px
+or more it is within 1-2 units of the drawn 8-bit color, but a root 1 px
+in radius, or a blurred scan, mixes in the surrounding soil.}
+
+\item{crowns}{Optional crown points, one per root fragment, as row and
+column of the input image: \code{c(row, col)}, an n x 2 matrix, or a
+data.frame with columns \code{row} and \code{col} such as one image's
+rows of the \code{\link{pick_crowns}} CSV. A crown seeds the fragment it
+lands on: the root under the click becomes the base of
+\code{order_from_base}, and \code{strahler_order} and
+\code{topological_order} are rooted at that root's free end nearest the
+click. If that root has no free end (every end meets another root), the
+crown seeds \code{order_from_base} only, the two other columns keep the
+thickest free end, and a message says so. Fragments without a crown keep
+the thickest-root rule. \code{order_from_tip} and
+\code{root_max_order_from_tip} do not depend on a base and are unchanged.
+The snapped crowns are attached as \code{attr(., "crowns")}.}
+
+\item{crown_snap_px}{A crown further than this from any root pixel is
+ignored with a message.}
 }
 \value{
 A per-segment edge table (data.frame) with order and diameter columns
@@ -81,13 +138,15 @@ in pixels, carrying \code{attr}s \code{crop_offset}, \code{dims}, and
 }
 \description{
 Core engine: crops to the foreground, computes the distance transform, traces
-segments with junction contraction, resolves crossings, optionally prunes weak
-tips, and assigns all four order schemes. Returns a per-segment edge table in
+segments with junction contraction, merges crossings that thinning split
+into two junctions, resolves crossings, optionally prunes weak tips, and
+assigns all five order schemes. Returns a per-segment edge table in
 \emph{pixels}; use \code{\link{branch_order_map}} for a unit-aware wrapper.
 }
 \details{
-Four order columns are produced (see \code{\link{branch_order_map}} for the
-full rules): \code{order_from_tip} and \code{strahler_order} per segment,
+Five order columns are produced (see \code{\link{branch_order_map}} for the
+full rules): \code{order_from_tip}, \code{strahler_order} and
+\code{topological_order} per segment,
 \code{root_max_order_from_tip} and \code{order_from_base} per continuous root.
 \code{color_by} selects which one the overlay uses. The deprecated aliases
 \code{tip_order}, \code{root_order} and \code{branch_order} are copies of

@@ -19,7 +19,10 @@ clean_image(
   output_format = "spatrast",
   report = FALSE,
   max_hole_size = NULL,
-  max_artifact_size = NULL
+  max_artifact_size = NULL,
+  keep_elongated = FALSE,
+  drop_blobs_upto_fill = NULL,
+  blob_min_size = 100
 )
 }
 \arguments{
@@ -34,8 +37,9 @@ thresholds} above.}
 anything bigger is kept.  \code{NULL} (default) deletes nothing; \code{Inf} deletes
 every blob, roots included.  Units are set by \code{size_unit}.}
 
-\item{size_unit}{Unit of the two thresholds above: \code{"px"} (default, pixel
-count) or \code{"mm2"} (square millimeters, which requires \code{dpi}).}
+\item{size_unit}{Unit of \code{fill_holes_upto}, \code{drop_objects_upto} and
+\code{blob_min_size}: \code{"px"} (default, pixel count) or \code{"mm2"} (square
+millimeters, which requires \code{dpi}).}
 
 \item{dpi}{Scan resolution, required when \code{size_unit = "mm2"} and ignored
 otherwise.}
@@ -75,6 +79,18 @@ effect.  Default \code{FALSE}.}
 \item{max_hole_size, max_artifact_size}{Deprecated names for
 \code{fill_holes_upto} and \code{drop_objects_upto}.  Supplying either warns and
 sets the corresponding new argument.}
+
+\item{keep_elongated}{Logical. If \code{TRUE}, objects up to
+\code{drop_objects_upto} are deleted only when compact (elongation at most 3),
+so short root fragments are kept. Default \code{FALSE}. See \strong{Cleaning by
+shape}.}
+
+\item{drop_blobs_upto_fill}{Number or \code{NULL} (default, off). Objects of at
+least \code{blob_min_size} whose fill is at or below this value are deleted,
+e.g. 3. See \strong{Cleaning by shape}.}
+
+\item{blob_min_size}{Smallest object the fill test applies to. Default
+\code{100}. Units are set by \code{size_unit}.}
 }
 \value{
 A cleaned image in the format specified by \code{output_format}
@@ -97,6 +113,29 @@ Each step runs only when its argument is set: with the defaults
 (\code{NULL}, \code{NULL}, \code{edge_smooth = FALSE}) the image is binarized and returned
 otherwise unchanged.
 }
+\section{Cleaning by shape}{
+
+Size alone removes short root fragments along with specks, and keeps large
+compact blobs such as air bubbles, soil grains or label corners. Two
+optional shape tests, both off by default, address this:
+\itemize{
+\item \code{keep_elongated = TRUE} spares an object up to \code{drop_objects_upto}
+when its elongation exceeds 3. Elongation is the ratio of the principal
+axes of the object's pixel cloud; a disk is 1, and a straight fragment
+reads about 10\\% below its length-to-width ratio, so fragments longer
+than about 3.5 times their width are kept.
+\item \code{drop_blobs_upto_fill} removes objects of at least \code{blob_min_size}
+whose fill is at or below the given value. Fill is the object's area
+over \eqn{\pi r^2}, with \eqn{r} the radius of its widest point (the
+largest distance-transform value). A disk has a fill of about 1 and an
+oval its axis ratio, whereas a root, straight or branched, is long
+compared with its widest point and lies far above 1. A value of 3
+removes disks and ovals up to about 3:1.
+}
+Both tests apply to objects only, not to holes, and respect
+\code{protect_border}.
+}
+
 \section{Why clean before skeletonization}{
 
 \code{skeletonize_image()} thins the mask to a one-pixel line (Zhang-Suen

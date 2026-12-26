@@ -32,10 +32,10 @@ and not estimated. If NULL (default), period is estimated.}
 \value{
 A list containing:
 \itemize{
-\item amp: Estimated amplitude
-\item phase: Estimated phase (modulo period)
+\item amp: Estimated amplitude, always positive
+\item phase: Estimated phase, in [0, period)
 \item offset: Estimated offset
-\item period: Estimated or fixed period
+\item period: Estimated or fixed period, positive for an estimated period
 \item tss: Total sum of squares
 \item rss: Residual sum of squares
 \item R2: Coefficient of determination

@@ -25,7 +25,7 @@ SpatRast - buffer zone around non-zero pixels
 Create a buffer (halo) around non-zero pixels
 }
 \examples{
-data(seg_Oulanka2023_Session03_T067)
-img <- terra::rast(seg_Oulanka2023_Session03_T067)
+data(seg_Oulanka2024_Session03_T054)
+img <- terra::rast(seg_Oulanka2024_Session03_T054)
 create_root_buffer(img, width = 2)
 }

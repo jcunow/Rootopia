@@ -29,12 +29,15 @@ color -- useful for sanity-checking centroid values.}
 }}
 
 \item{class_colors}{Named character vector of hex colors for
-\code{"contrast"} mode. Names must match class names in
-\code{result$centroids}. Defaults to a built-in palette.}
+\code{"contrast"} mode, matched to the class names in
+\code{result$centroids}. Defaults to a built-in palette. Classes not
+named in it are colored from the qualitative \code{hcl.colors()} palette
+\code{"Dark 3"}.}
 
 \item{vibrant_colors}{Named character vector of hex colors for
-\code{"vibrant"} mode. Same naming requirement. Defaults to a built-in
-palette.}
+\code{"vibrant"} mode, matched to class names as \code{class_colors}.
+Defaults to a built-in palette. Classes not named in it are colored from
+the \code{hcl.colors()} palette \code{"Dynamic"}.}
 
 \item{save_png}{File path for PNG output, or \code{NULL} (default) to plot
 to the active graphics device.}

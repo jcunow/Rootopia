@@ -9,7 +9,9 @@ classify_soil_rgb(
   centroids = .default_soil_centroids(),
   downsample_fact = NULL,
   compute_metrics = TRUE,
-  verbose = TRUE
+  verbose = TRUE,
+  coverage = 0.999,
+  class_weight = NULL
 )
 }
 \arguments{
@@ -39,6 +41,19 @@ needed.}
 
 \item{verbose}{Logical. Print progress messages and summary table. Default
 \code{TRUE}.}
+
+\item{coverage}{Gaussian rule only. The share of a class's own pixels that
+lie within its edge, in (0, 1); pixels beyond the edge of the class they
+fit best are labeled "unclassified". Default \code{0.999}. Lower values
+(e.g. \code{0.99}) give tighter edges and more unclassified pixels;
+higher values (e.g. \code{0.9999}) looser edges. One value for all
+classes, or a vector named by class (classes not named use 0.999).}
+
+\item{class_weight}{Gaussian rule only. Optional positive weights, named by
+class, that move the boundary between overlapping classes: a class with
+a larger weight takes more of the pixels where the two overlap. Classes
+not named have weight 1; \code{NULL} (default) weighs all classes
+equally.}
 }
 \value{
 A named list with elements:
@@ -59,9 +74,21 @@ was applied).}
 }
 \description{
 Assigns each pixel of an RGB \code{SpatRaster} to a class
-(e.g. dark soil, red soil, root, silver tape, coarse debris) by nearest-
-centroid assignment in CIE LAB color space. Pixels beyond the per-class
-distance threshold are labeled "unclassified".
+(e.g. dark soil, red soil, root, silver tape, coarse debris) in CIE LAB
+color space, by one of two rules chosen by the centroid table:
+\describe{
+\item{Gaussian (centroids from \code{build_soil_centroids()} with
+\code{max_dist = "auto"})}{Each class is a Gaussian with its own mean
+and covariance. A pixel goes to the class with the highest likelihood
+(times \code{class_weight}) and is labeled "unclassified" when it lies
+outside that class's edge, set by \code{coverage}.}
+\item{Euclidean (centroids with numeric \code{MAX_DIST})}{A pixel goes to
+the nearest centroid and is labeled "unclassified" when that distance
+exceeds the class's \code{MAX_DIST}.}
+}
+Each distinct RGB color is converted and assigned once, then mapped back
+to every pixel of that color, when the pixel values are whole numbers in
+0-255.
 }
 \section{Centroid table format}{
 
@@ -83,7 +110,13 @@ is nearest in LAB space, but only if that distance is \code{<=
     MAX_DIST}; otherwise the pixel is labeled \code{"unclassified"}.
 Larger values classify more pixels but risk merging visually distinct
 materials; smaller values leave more pixels unclassified. Typical
-values are roughly 10-30.}
+values are roughly 10-30. \code{NA} in a table built with
+\code{max_dist = "auto"}.}
+\item{\code{S_LL}, \code{S_AA}, \code{S_BB}, \code{S_LA},
+\code{S_LB}, \code{S_AB}}{Numeric, optional. Each class's LAB
+covariance, written by \code{build_soil_centroids(max_dist = "auto")}.
+When present for every class, the Gaussian rule is used and
+\code{MAX_DIST} is ignored.}
 }
 Pixel RGB values are converted to LAB internally before distances are
 computed, so \code{L}/\code{A}/\code{B} are never raw RGB numbers.
@@ -99,10 +132,14 @@ and site, so for other data you should derive your own via
 element per material class. Each element is a numeric matrix with exactly
 3 columns (R, G, B in 0-255), where every row is one color sample
 believed to belong to that class. Classes may have different numbers of
-rows. The function converts each matrix to LAB, averages it to a single
-centroid, and returns a \code{data.frame} in the same format as the
-default centroid table -- ready to pass straight back into
-\code{classify_soil_rgb(centroids = ...)}.
+rows. The function converts each matrix to LAB and returns a
+\code{data.frame} ready to pass straight back into
+\code{classify_soil_rgb(centroids = ...)}. With the default
+\code{max_dist = "auto"} (at least 10 picks per class) each class gets a
+mean and a covariance, and \code{coverage} sets how far it reaches. With
+a numeric \code{max_dist} each class is averaged to a single centroid with
+that Euclidean limit, as in the default table; the hand-entered example
+below, with only a few picks per class, uses this form.
 
 The simplest approach is to read representative RGB values off your scan
 (e.g. using an image viewer's color picker) and enter them directly:

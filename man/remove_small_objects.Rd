@@ -4,7 +4,14 @@
 \alias{remove_small_objects}
 \title{Remove small white objects from a binary image}
 \usage{
-remove_small_objects(img, max_size = NULL, protect_border = FALSE)
+remove_small_objects(
+  img,
+  max_size = NULL,
+  protect_border = FALSE,
+  keep_elongated = FALSE,
+  drop_blobs_upto_fill = NULL,
+  blob_min_size = 100
+)
 }
 \arguments{
 \item{img}{A 0/1 matrix.}
@@ -16,6 +23,14 @@ removes nothing; \code{Inf} removes every candidate region.}
 border are never removed (they are assumed to be roots leaving the frame).
 If \code{FALSE} (default), border-touching regions are subject to the same
 \code{max_size} test as any other region, so edge specks are removed too.}
+
+\item{keep_elongated}{Logical. If \code{TRUE}, a region up to \code{max_size} is
+removed only when it is compact (elongation at most 3), so short root
+fragments survive. See \code{\link{clean_image}}.}
+
+\item{drop_blobs_upto_fill, blob_min_size}{A region of at least
+\code{blob_min_size} pixels is removed when its fill is at or below
+\code{drop_blobs_upto_fill}. \code{NULL} (default) switches the test off.}
 }
 \value{
 The matrix with objects removed.

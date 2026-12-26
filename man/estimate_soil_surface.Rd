@@ -49,7 +49,10 @@ Detects the soil surface by analyzing tape coverage patterns in the image.
 }
 \examples{
 if (requireNamespace("RStoolbox", quietly = TRUE)) {
-  img = rgb_Oulanka2023_Session03_T067
-  Soil0Estimates = estimate_soil_surface(img)
+  rgb_file <- system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+                          package = "Rootopia")
+  img <- load_flexible_image(rgb_file, output_format = "spatrast",
+                             scale = "to_255")
+  Soil0Estimates <- estimate_soil_surface(img, dpi = 300)
 }
 }

@@ -35,8 +35,12 @@ values.
 Texture calculation using Gray-Level Co-occurrence Matrix (GLCM)
 }
 \examples{
-data(rgb_Oulanka2023_Session03_T067)
-img <- raster::brick(rgb_Oulanka2023_Session03_T067)
+rgb_file <- system.file("extdata", "rgb_Oulanka2024_Session03_T054.jpg",
+                        package = "Rootopia")
+img <- load_flexible_image(rgb_file, output_format = "spatrast",
+                           scale = "to_255")
+# A 500 x 500 pixel window keeps the example quick.
+img <- raster::brick(terra::crop(img, terra::ext(0, 500, 0, 500)))
 analyze_soil_texture(img, grays = 7, window = c(9, 9),
                      metrics = "second_moment")
 }

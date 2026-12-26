@@ -43,6 +43,7 @@ Named numeric vector: depth (column lag), rotation (row lag), peak.
 Estimate rotational/depth shift between two root scans
 }
 \examples{
+# Two sessions of one tube, June and October 2023.
 data(seg_Oulanka2023_Session01_T067)
 data(seg_Oulanka2023_Session03_T067)
 img1 <- terra::rast(seg_Oulanka2023_Session01_T067)

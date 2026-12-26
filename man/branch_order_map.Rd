@@ -8,7 +8,7 @@ branch_order_map(
   skel = NULL,
   mask = NULL,
   order = c("strahler_order", "order_from_base", "root_max_order_from_tip",
-    "order_from_tip"),
+    "order_from_tip", "topological_order"),
   unit = "cm",
   dpi = 300,
   length_method = "kimura",
@@ -30,7 +30,8 @@ diameters collapse to ~1 px. Required if \code{skel} is \code{NULL}.}
 
 \item{order}{Which scheme labels \code{$class_map}/\code{$summary}:
 \code{"strahler_order"}, \code{"order_from_tip"},
-\code{"root_max_order_from_tip"} or \code{"order_from_base"}. The
+\code{"topological_order"}, \code{"root_max_order_from_tip"} or
+\code{"order_from_base"}. The
 deprecated aliases \code{"tip_order"}, \code{"root_order"} and
 \code{"branch_order"} resolve to these.}
 
@@ -71,9 +72,9 @@ per-order summary, and a classification raster aligned to the input. Lengths
 and diameters are reported in real units.
 }
 \details{
-All four order schemes are always computed and stored on \code{$edges};
+All five order schemes are always computed and stored on \code{$edges};
 \code{order} only selects which labels \code{$class_map} and \code{$summary}.
-Two label a single graph segment and two label a whole continuous root, which
+Three label a single graph segment and two label a whole continuous root, which
 is what the column names say: a per-root column holds the same value on every
 segment of that root, so averaging it over segments weights long roots more.
 \describe{
@@ -87,20 +88,33 @@ uses, but it is not strict Strahler ordering: it increments at
 \item{\code{strahler_order} (per segment)}{The same peeling with the strict
 rule: a segment's order rises only where two of its children share the
 highest order, otherwise it inherits that order unchanged. A lone thin
-lateral joining a thick axis leaves the axis where it was.}
+lateral joining a thick axis leaves the axis where it was. This is the
+morphometric classification of Freschet et al. (2021, Fig. 4b).}
+\item{\code{topological_order} (per segment)}{The same peeling, summing
+instead of taking the highest: every terminal segment is 1 and every
+other segment is the sum of its children, so it holds the number of tips
+beyond it. The basal segment holds the number of tips of its root
+system. This is the link magnitude of the topological classification of
+Freschet et al. (2021, Fig. 4c).}
 \item{\code{root_max_order_from_tip} (per root)}{No count of its own. Segments
 are grouped into continuous roots (continuation rule below) and every
 segment of a root takes the \emph{largest} \code{order_from_tip} found
 along it -- which, since that column never falls as you move basally, is
 its value at the root's basal end. A thick main axis therefore keeps its
 high value out to its tip instead of dropping to 1. Sensitive to how deep
-the deepest subtree runs.}
+the deepest subtree runs. Because \code{order_from_tip} rises at every
+junction, including those along one root, a main axis carrying four
+unbranched laterals is 5 while the laterals are 1, so the values present
+can skip numbers. It is not the reverse of \code{order_from_base} and
+matches none of the classifications in Freschet et al. (2021).}
 \item{\code{order_from_base} (per root)}{Generation counting, the direction
 the developmental classification uses. The thickest root (length-weighted
 mean diameter) in each connected component is order 1; counting branching
 hops outward, its laterals are 2, theirs 3, and so on. Independent of
 subtree depth, so one heavily branched root does not inflate the rest.
-Order 1 is chosen by thickness, not by knowing which root grew first.}
+Order 1 is chosen by thickness, not by knowing which root grew first.
+Freschet et al. (2021, Fig. 4a) number the main axis 0, so this column
+is their developmental order plus 1.}
 }
 \code{tip_order}, \code{root_order} and \code{branch_order} are deprecated
 aliases for \code{order_from_tip}, \code{root_max_order_from_tip} and
@@ -111,7 +125,12 @@ columns, and \code{order}, \code{order_col} and \code{value} accept them.
 columns): at each junction the two arms forming the same root are chosen by
 \code{straightness + diam_weight * diameter_similarity}.
 \code{diam_weight = 0} uses angle only; larger values let thickness dominate.
-The odd arm out is a lateral. The per-segment columns do not use this rule.
+The odd arm out is a lateral. At a crossing (four or more arms), the same
+weight decides which straight-enough arms are joined through the crossing,
+so a root that bends slightly there but keeps its width stays one root.
+Joining arms at a crossing changes the segments themselves, so there
+\code{diam_weight} also affects \code{order_from_tip},
+\code{strahler_order} and \code{topological_order}.
 }
 \examples{
 \dontrun{
@@ -121,6 +140,12 @@ res  <- branch_order_map(skel, mask, order = "order_from_base",
 res$summary
 terra::plot(res$class_map, maxcell = Inf)
 }
+}
+\references{
+Freschet GT, Pagès L, Iversen CM, et al. (2021) A starting guide
+to root ecology: strengthening ecological concepts and standardising root
+classification, sampling, processing and trait measurements. New
+Phytologist 232: 973-1122. \doi{10.1111/nph.17572}
 }
 \seealso{
 \code{\link{root_graph_pipeline}}, \code{\link{order_classification_map}},

@@ -10,7 +10,8 @@ prune_terminal_segments(
   min_length = 0,
   min_diameter = 0,
   iter = 1L,
-  splice = TRUE
+  splice = TRUE,
+  min_protrusion_ratio = 0.5
 )
 }
 \arguments{
@@ -26,14 +27,25 @@ prune_terminal_segments(
 
 \item{splice}{Re-join the parent across a junction that a removed lateral has
 left with only two arms, before the next pass.}
+
+\item{min_protrusion_ratio}{Minimum protrusion ratio to keep a terminal
+segment attached to another segment; 0 switches the test off. The
+protrusion ratio is \eqn{(L - r) / r}, where \eqn{L} is the segment
+length and \eqn{r} is the distance transform at its junction, i.e. the
+parent's radius there. \eqn{L - r} is the part that sticks out beyond the
+parent's surface. A value of 0.5 drops a spur that sticks out by less than
+half the parent radius; this removes the spur that an edge bump on a thick
+root leaves, which a fixed \code{min_length} keeps on thick roots and cuts
+from short laterals on thin ones. Segments with no junction (isolated
+pieces) are not tested.}
 }
 \value{
 The pruned segment list.
 }
 \description{
-Iteratively removes terminal (degree-1) segments below a length or diameter
-threshold. Segments are only deleted, never re-routed, so the ordering stays
-valid. Skeleton-level pruning before the pipeline is an alternative, fully
+Iteratively removes terminal (degree-1) segments below a length, diameter or
+protrusion-ratio threshold. Segments are only deleted, never re-routed, so
+the ordering stays valid. Skeleton-level pruning before the pipeline is an alternative, fully
 modular approach.
 }
 \details{
